@@ -76,6 +76,17 @@ def init_db():
             done_at REAL,          -- ms; NULL = не сделано
             created REAL NOT NULL
         )""")
+        cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+        if "started_at" not in cols:  # ms; не NULL = «сейчас делаю» (такая задача одна)
+            con.execute("ALTER TABLE tasks ADD COLUMN started_at REAL")
+        if "steps" not in cols:  # JSON: [{"t": "шаг", "d": false}, ...]
+            con.execute("ALTER TABLE tasks ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")
+
+
+def row(r):
+    d = dict(r)
+    d["steps"] = json.loads(d["steps"])
+    return d
 
 
 def valid_date(d):
@@ -109,11 +120,21 @@ def clean(data, partial):
         out["due"] = d
     if "urgent" in data:
         out["urgent"] = 1 if data["urgent"] else 0
-    if "done_at" in data:
-        d = data["done_at"]
-        if d is not None and (isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d)):
-            return None, "done_at"
-        out["done_at"] = d
+    for k in ("done_at", "started_at"):
+        if k in data:
+            d = data[k]
+            if d is not None and (isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d)):
+                return None, k
+            out[k] = d
+    if out.get("done_at") is not None:
+        out["started_at"] = None  # сделанное перестаёт быть в фокусе
+    if "steps" in data:
+        st = data["steps"]
+        if not (isinstance(st, list) and len(st) <= 50 and all(
+                isinstance(x, dict) and isinstance(x.get("t"), str) and 0 < len(x["t"].strip()) <= 200
+                and isinstance(x.get("d"), bool) for x in st)):
+            return None, "steps"
+        out["steps"] = json.dumps([{"t": x["t"].strip(), "d": x["d"]} for x in st], ensure_ascii=False)
     return out, None
 
 
@@ -197,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
         since = min(int(m[1]), 2 ** 53) if m else 0
         with closing(db()) as con:
             rows = con.execute("SELECT * FROM tasks WHERE done_at IS NULL OR done_at >= ? ORDER BY id", (since,)).fetchall()
-        self.send(200, [dict(r) for r in rows])
+        self.send(200, [row(r) for r in rows])
 
     def create(self):
         data, err = clean(self.body(), partial=False)
@@ -207,18 +228,20 @@ class Handler(BaseHTTPRequestHandler):
         with closing(db()) as con, con:  # имена колонок только из clean(), значения — параметрами
             cur = con.execute(f"INSERT INTO tasks ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                               tuple(data.values()))
-            row = con.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
-        self.send(201, dict(row))
+            r = con.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
+        self.send(201, row(r))
 
     def update(self, tid):
         data, err = clean(self.body(), partial=True)
         if err:
             return self.send(400, {"error": err})
         with closing(db()) as con, con:
+            if data.get("started_at") is not None:  # в фокусе только одна задача
+                con.execute("UPDATE tasks SET started_at = NULL WHERE id != ?", (tid,))
             if data:
                 con.execute(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in data)} WHERE id = ?", (*data.values(), tid))
-            row = con.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
-        self.send(200, dict(row)) if row else self.send(404, {"error": "not found"})
+            r = con.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
+        self.send(200, row(r)) if r else self.send(404, {"error": "not found"})
 
     def delete(self, tid):
         with closing(db()) as con, con:

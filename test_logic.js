@@ -66,3 +66,14 @@ test("мелочь, сделанная как мелочь", () => {
   assert.equal(L.isSmallDone({ done_at: 1, due: "2026-11-25" }), false);
   assert.equal(L.isSmallDone({ done_at: null }), false);
 });
+
+test("«Срочно» не больше 3", () => {
+  const u = { urgent: 1 };
+  assert.equal(L.urgentFull([u, u, { due: "2026-11-25" }], WED), false);
+  assert.equal(L.urgentFull([u, u, u], WED), true);
+  assert.equal(L.urgentFull([u, u, { urgent: 1, done_at: 1 }], WED), false); // сделанное не считается
+});
+
+test("«готово» снимает фокус", () => {
+  assert.equal(L.patchFor("done", WED).started_at, null);
+});

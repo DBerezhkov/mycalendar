@@ -48,6 +48,25 @@ class Base(unittest.TestCase):
 
 
 class Tasks(Base):
+    def test_focus_only_one_and_cleared_by_done(self):
+        a = self.api("POST", "/api/tasks", {"title": "a"})[1]
+        b = self.api("POST", "/api/tasks", {"title": "b"})[1]
+        self.assertEqual(self.api("PATCH", f"/api/tasks/{a['id']}", {"started_at": 1000})[1]["started_at"], 1000)
+        self.api("PATCH", f"/api/tasks/{b['id']}", {"started_at": 2000})
+        focus = {t["id"]: t["started_at"] for t in self.api("GET", "/api/tasks")[1]}
+        self.assertEqual(focus, {a["id"]: None, b["id"]: 2000})
+        self.assertEqual(self.api("PATCH", f"/api/tasks/{b['id']}", {"done_at": 3000})[1]["started_at"], None)
+        self.assertEqual(self.api("PATCH", f"/api/tasks/{a['id']}", {"started_at": True})[0], 400)
+
+    def test_steps(self):
+        t = self.api("POST", "/api/tasks", {"title": "переезд"})[1]
+        self.assertEqual(t["steps"], [])
+        steps = [{"t": " коробки ", "d": True}, {"t": "грузчики", "d": False}]
+        self.assertEqual(self.api("PATCH", f"/api/tasks/{t['id']}", {"steps": steps})[1]["steps"],
+                         [{"t": "коробки", "d": True}, {"t": "грузчики", "d": False}])
+        for bad in ("x", [{"t": "", "d": False}], [{"t": "a", "d": 1}], [{"t": "a"}], [{"t": "a", "d": False}] * 51):
+            self.assertEqual(self.api("PATCH", f"/api/tasks/{t['id']}", {"steps": bad})[0], 400, bad)
+
     def test_crud(self):
         code, t, _ = self.api("POST", "/api/tasks", {"title": "  батарейки ", "place": "out"})
         self.assertEqual((code, t["title"], t["due"], t["urgent"]), (201, "батарейки", None, 0))

@@ -37,10 +37,14 @@ function patchFor(col, today) {
       return { ...back, urgent: 0, due: ymd(e) };
     }
     case "small": return { ...back, urgent: 0, due: null };
-    case "done": return { done_at: Date.now() };
+    case "done": return { done_at: Date.now(), started_at: null };
   }
   throw new Error("unknown column " + col);
 }
+
+// «Срочно» — не больше 3: четвёртую туда не положить, сначала закрой одно.
+const URGENT_LIMIT = 3;
+const urgentFull = (tasks, today) => tasks.filter(t => columnOf(t, today) === "urgent").length >= URGENT_LIMIT;
 
 // «!позвонить в банк #комп» → срочно, место «комп».
 function parseCapture(text) {
@@ -77,4 +81,4 @@ function dailyPicks(tasks, today, n = 3, salt = 0) {
   return pool.slice().sort((a, b) => key(a) - key(b) || a.id - b.id).slice(0, n);
 }
 
-if (typeof module !== "undefined") module.exports = { PLACES, ymd, endOfWeek, endOfMonth, columnOf, patchFor, parseCapture, isSmallDone, dailyPicks };
+if (typeof module !== "undefined") module.exports = { PLACES, URGENT_LIMIT, urgentFull, ymd, endOfWeek, endOfMonth, columnOf, patchFor, parseCapture, isSmallDone, dailyPicks };

@@ -73,6 +73,26 @@ dialog label { display: block; font-size: 13px; color: var(--muted); margin: 12p
 #login { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; }
 #login.on { display: flex; }
 #login form { width: min(320px, 90vw); display: grid; gap: 10px; }
+#focus { margin: 0 16px 12px; padding: 10px 14px; border-radius: 12px; background: var(--panel);
+         display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; border: 2px solid transparent; }
+#focus[hidden] { display: none; }
+#focus.on { border-color: var(--accent); }
+#focus .label { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#focus.on .label { color: var(--accent); }
+#focus .title { font-size: 18px; font-weight: 600; flex: 1 1 200px; min-width: 0; word-break: break-word; }
+#focus.off .title { font-size: 15px; font-weight: 400; }
+#focus .time { color: var(--muted); white-space: nowrap; }
+#focus .time.long { color: var(--pick); }
+#focus .step { flex: 1 1 100%; color: var(--muted); }
+#focus .step b { color: var(--text); font-weight: 400; }
+#focus .step button { padding: 2px 8px; font-size: 13px; margin-left: 6px; }
+.card.focus { border-left-color: var(--accent); outline: 1px solid var(--accent); }
+#steps { display: grid; gap: 4px; margin-bottom: 6px; }
+#steps label { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--text); font-size: 15px; }
+#steps input[type=checkbox] { width: auto; }
+#steps .done { text-decoration: line-through; color: var(--muted); }
+#steps span { flex: 1; }
+#steps button { padding: 0 8px; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #fff;
          padding: 10px 18px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 10; }
 #toast.on { opacity: 1; }
@@ -93,6 +113,7 @@ dialog label { display: block; font-size: 13px; color: var(--muted); margin: 12p
   #tabs button { flex: none; padding: 6px 10px; font-size: 14px; }
   main { display: block; padding: 0 12px; }
   #small { margin: 0 12px 24px; }
+  #focus { margin: 0 12px 10px; }
   .zone { display: none; }
   .zone.shown { display: block; }
 }
@@ -103,6 +124,7 @@ dialog label { display: block; font-size: 13px; color: var(--muted); margin: 12p
   <input id="capture" autocomplete="off" placeholder="Что в голове? Enter — в мелочи.  ! в начале — срочно,  #дом #комп #вне — где делать">
   <span id="stats"></span>
 </header>
+<section id="focus"></section>
 <nav id="tabs"></nav>
 <main id="board"></main>
 <section id="small" class="zone" data-col="small"></section>
@@ -113,9 +135,12 @@ dialog label { display: block; font-size: 13px; color: var(--muted); margin: 12p
     <label>Задача</label><input name="title" required maxlength="500">
     <label>Где делать</label><div class="seg" id="placeSeg"></div>
     <label>Срок (пусто = мелочь без срока)</label><input name="due" type="date">
+    <label>Шаги — если непонятно, с чего начать</label>
+    <div id="steps"></div>
+    <input id="stepInput" maxlength="200" placeholder="Первый маленький шаг… Enter">
     <label>Переложить в</label><div class="seg" id="moveSeg"></div>
     <div class="row">
-      <button type="button" id="delBtn">🗑 Удалить</button>
+      <span><button type="button" id="delBtn">🗑 Удалить</button> <button type="button" id="focusBtn"></button></span>
       <span><button value="cancel" formnovalidate>Отмена</button> <button value="ok" class="primary">Сохранить</button></span>
     </div>
   </form>
@@ -144,7 +169,7 @@ const DAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
 let pending = 0, failed = false;
 const queues = {};
-let tasks = [], dragId = null, editId = null, tab = "today", placeFilter = "all", editPlace = "";
+let tasks = [], dragId = null, editId = null, tab = "today", placeFilter = "all", editPlace = "", editSteps = [];
 const DAILY = 3; // норма мелочей в день
 
 // «🎲 другие» — сдвиг выбора тройки; помнится до конца дня на этом устройстве.
@@ -185,15 +210,18 @@ function enqueue(id, fn) {
 }
 function change(id, patch) { // оптимистично: сразу на экране, потом на сервере
   const t = tasks.find(x => x.id === id); if (!t) return;
+  if (patch.started_at) for (const x of tasks) x.started_at = null; // в фокусе одна задача — как на сервере
   Object.assign(t, patch); render();
   enqueue(id, () => api("PATCH", "/api/tasks/" + id, patch));
 }
 async function add(text) {
   const t = parseCapture(text);
   if (!t.title) return false;
+  const full = t.urgent && urgentFull(tasks, today());
+  if (full) Object.assign(t, { urgent: 0, due: ymd(today()) });
   try { tasks.push(await api("POST", "/api/tasks", t)); render(); }
   catch (e) { toast("Не сохранилось: сервер не отвечает", true); return false; }
-  toast(t.urgent ? "В срочное 🔥" : "В мелочи. Можно забыть 🙂");
+  toast(full ? `В срочном уже ${URGENT_LIMIT} — положил в «Сегодня»` : t.urgent ? "В срочное 🔥" : "В мелочи. Можно забыть 🙂");
 }
 function remove(id) {
   tasks = tasks.filter(x => x.id !== id); render();
@@ -201,11 +229,16 @@ function remove(id) {
 }
 function moveTo(id, c) {
   const t = tasks.find(x => x.id === id);
-  if (!t || col(t) === c) return;
+  if (!t || col(t) === c || urgentBlocked(c)) return;
   change(id, patchFor(c, today()));
   if (c !== "done") return;
   if (isSmallDone(t) && smallDoneToday() === DAILY) toast("🎉 Норма мелочей на сегодня есть!");
   else toast(`Есть! 🎉 Сегодня: ${doneToday()}`);
+}
+function urgentBlocked(c) {
+  if (c !== "urgent" || !urgentFull(tasks, today())) return false;
+  toast(`В срочном уже ${URGENT_LIMIT}. Сначала закрой одно — или реши, что не горит`, true);
+  return true;
 }
 const doneToday = () => tasks.filter(t => t.done_at && t.done_at >= today().getTime()).length;
 const smallDoneToday = () => tasks.filter(t => isSmallDone(t) && t.done_at >= today().getTime()).length;
@@ -219,9 +252,11 @@ function dueLabel(t, c) {
   return `до ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 function card(t, c) {
-  const meta = [PLACES[t.place] || "", dueLabel(t, c)].filter(Boolean).join(" · ");
+  const st = t.steps || [], stepsDone = st.filter(x => x.d).length;
+  const meta = [t.started_at && c !== "done" ? "▶ сейчас" : "", PLACES[t.place] || "", dueLabel(t, c),
+                st.length ? `шаги ${stepsDone}/${st.length}` : ""].filter(Boolean).join(" · ");
   const late = t.due && c !== "done" && t.due < ymd(today());
-  return `<div class="card ${late ? "late" : ""} ${c === "done" ? "done" : ""}" draggable="true" data-id="${t.id}">
+  return `<div class="card ${late ? "late" : ""} ${c === "done" ? "done" : ""} ${t.started_at && c !== "done" ? "focus" : ""}" draggable="true" data-id="${t.id}">
     <button class="tick" data-tick title="${c === "done" ? "Вернуть" : "Готово"}">${c === "done" ? "↩" : "✓"}</button>
     <div class="body">${esc(t.title)}${meta ? `<div class="meta">${meta}</div>` : ""}</div></div>`;
 }
@@ -271,6 +306,8 @@ function render() {
     <div id="chips">${rest.length ? rest.map(t => chip(t)).join("")
       : `<div class="hint">${small.length > picks.length ? "Здесь с таким местом пусто." : small.length ? "" : "Пусто. Всё, что пишешь сверху, падает сюда — копи и делай по чуть-чуть."}</div>`}</div>`;
 
+  renderFocus(g, picks);
+
   const tabsScroll = $("#tabs").scrollLeft;
   $("#tabs").innerHTML = ALL.map(c => {
     const cnt = c.id === "small" ? `${small.length || ""} ${Math.min(n, DAILY)}/${DAILY}` : g[c.id].length || "";
@@ -281,6 +318,40 @@ function render() {
   $("#stats").innerHTML = `сделано сегодня <b>${g.done.length}</b> · за неделю <b>${week}</b>`;
 }
 
+// «Сейчас делаю»: одна задача крупно, таймер против слепоты ко времени, следующий шаг против ступора.
+const FOCUS_ALERT = 25; // мин: мягкий сигнал «поднять голову»
+const focusTask = () => tasks.find(t => t.started_at && !t.done_at);
+function renderFocus(g, picks) {
+  const el = $("#focus"), t = focusTask();
+  if (!t) { // подсказать, с чего начать, чтобы не выбирать
+    const s = g.urgent[0] || g.today[0] || picks.find(x => !x.done_at);
+    el.className = "off";
+    el.innerHTML = s ? `<span class="label">Ничего не в работе</span><span class="title">Начни с: ${esc(s.title)}</span>
+      <button class="primary" data-start="${s.id}">▶ Начать</button>` : "";
+    el.hidden = !s;
+    return;
+  }
+  const min = Math.max(0, Math.floor((Date.now() - t.started_at) / 6e4));
+  const next = (t.steps || []).findIndex(x => !x.d);
+  el.className = "on"; el.hidden = false;
+  el.innerHTML = `<span class="label">▶ Сейчас делаю</span>
+    <span class="title" data-open="${t.id}">${esc(t.title)}</span>
+    <span class="time ${min >= FOCUS_ALERT ? "long" : ""}">${min < 1 ? "только начал" : `идёт ${min} мин`}</span>
+    <button data-pause="${t.id}" title="Снять с фокуса, задача останется на месте">⏸ Пауза</button>
+    <button class="primary" data-finish="${t.id}">✓ Готово</button>
+    ${next >= 0 ? `<div class="step">Шаг ${next + 1}/${t.steps.length}: <b>${esc(t.steps[next].t)}</b><button data-step="${t.id}">✓ шаг</button></div>`
+      : t.steps?.length ? `<div class="step">Все шаги сделаны — закрывай 🎉</div>` : ""}`;
+}
+const startFocus = id => change(id, { started_at: Date.now() });
+let focusAlerted = 0; // сколько раз по FOCUS_ALERT уже напомнили для текущего фокуса
+setInterval(() => {
+  const t = focusTask(); if (!t) { focusAlerted = 0; return; }
+  const k = Math.floor((Date.now() - t.started_at) / 6e4 / FOCUS_ALERT);
+  if (k > focusAlerted) { focusAlerted = k; toast(`⏰ ${k * FOCUS_ALERT} мин на «${t.title}». Перерыв — или дальше?`); }
+  else if (k < focusAlerted) focusAlerted = k;
+  if (!dragId && !dlg.open) render(); // обновить минуты
+}, 30000);
+
 // --- события ---
 document.addEventListener("click", e => {
   const tb = e.target.closest("[data-tab]");
@@ -288,6 +359,16 @@ document.addEventListener("click", e => {
   const f = e.target.closest("[data-filter]");
   if (f) { placeFilter = f.dataset.filter; return render(); }
   if (e.target.closest("[data-reroll]")) { bumpSalt(); return render(); }
+  const fb = e.target.closest("[data-start], [data-pause], [data-finish], [data-step], [data-open]");
+  if (fb) {
+    const d = fb.dataset;
+    if (d.start) return startFocus(+d.start);
+    if (d.pause) return change(+d.pause, { started_at: null });
+    if (d.finish) return moveTo(+d.finish, "done");
+    if (d.open) return openEdit(+d.open);
+    const t = tasks.find(x => x.id === +d.step), i = t.steps.findIndex(x => !x.d);
+    return change(t.id, { steps: t.steps.map((x, j) => j === i ? { ...x, d: true } : x) });
+  }
   const item = e.target.closest("[data-id]");
   if (!item || !e.target.closest("#board, #small")) return;
   const id = +item.dataset.id, t = tasks.find(x => x.id === id);
@@ -330,21 +411,50 @@ function openEdit(id) {
   form.elements.title.value = t.title;
   form.elements.due.value = t.due || "";
   renderPlaceSeg();
+  editSteps = (t.steps || []).map(x => ({ ...x })); renderSteps();
+  $("#stepInput").value = "";
+  $("#focusBtn").textContent = t.started_at ? "⏸ Снять с фокуса" : "▶ Делать сейчас";
+  $("#focusBtn").hidden = !!t.done_at;
   const c = col(t);
   $("#moveSeg").innerHTML = ALL.filter(x => x.id !== c).map(x => `<button type="button" data-move="${x.id}">${x.name}</button>`).join("");
   dlg.showModal();
 }
 $("#placeSeg").addEventListener("click", e => { const b = e.target.closest("[data-place]"); if (b) { editPlace = b.dataset.place; renderPlaceSeg(); } });
+function renderSteps() {
+  $("#steps").innerHTML = editSteps.map((x, i) => `<label><input type="checkbox" data-si="${i}" ${x.d ? "checked" : ""}>
+    <span class="${x.d ? "done" : ""}">${esc(x.t)}</span><button type="button" data-sdel="${i}" title="Убрать шаг">×</button></label>`).join("");
+}
+$("#steps").addEventListener("click", e => {
+  const del = e.target.closest("[data-sdel]");
+  if (del) { e.preventDefault(); editSteps.splice(+del.dataset.sdel, 1); return renderSteps(); }
+  const cb = e.target.closest("[data-si]");
+  if (cb) { editSteps[+cb.dataset.si].d = cb.checked; renderSteps(); }
+});
+$("#stepInput").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault(); // не сохранять диалог
+  const v = e.target.value.trim();
+  if (v && editSteps.length < 50) { editSteps.push({ t: v, d: false }); e.target.value = ""; renderSteps(); }
+});
+$("#focusBtn").addEventListener("click", () => {
+  const t = tasks.find(x => x.id === editId); if (!t) return;
+  dlg.close("cancel");
+  change(t.id, { ...dialogEdits(t), started_at: t.started_at ? null : Date.now() });
+});
 function dialogEdits(t) {
   const p = {}, title = form.elements.title.value.trim(), due = form.elements.due.value || null;
   if (title && title !== t.title) p.title = title;
   if (editPlace !== t.place) p.place = editPlace;
   if (due !== t.due) p.due = due;
+  const pend = $("#stepInput").value.trim(); // недописанный шаг не терять
+  const steps = pend ? [...editSteps, { t: pend, d: false }] : editSteps;
+  if (JSON.stringify(steps) !== JSON.stringify(t.steps || [])) p.steps = steps;
   return p;
 }
 $("#moveSeg").addEventListener("click", e => {
   const b = e.target.closest("[data-move]"), t = tasks.find(x => x.id === editId); if (!b || !t) return;
   const c = b.dataset.move;
+  if (urgentBlocked(c)) return;
   dlg.close("cancel");
   change(t.id, { ...dialogEdits(t), ...patchFor(c, today()) }); // правки названия/места не теряются
   if (c === "done") toast(`Есть! 🎉 Сегодня: ${doneToday()}`);
