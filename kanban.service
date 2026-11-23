@@ -1,0 +1,10 @@
+[Unit]
+Description=Личный канбан-напоминалка
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 /home/brzhkv/Custom/kanban/server.py
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

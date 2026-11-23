@@ -1,0 +1,9 @@
+services:
+  kanban:
+    build: .
+    restart: unless-stopped
+    env_file: .env          # KANBAN_PASSWORD=...
+    volumes:
+      - ./data:/data        # kanban.db + secret.key
+    ports:
+      - "127.0.0.1:8766:8766"   # наружу — через reverse proxy с HTTPS (Caddy/nginx)
