@@ -185,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
                     test = store.get_meta(con, "notify_test")
                     return self.send(200, {"items": store.reminders(con, self.qdate("from"), self.qdate("to"), today),
                                            "settings": store.get_settings(con), "test": float(test) if test else None,
-                                           "summary": store.summary(con, today)})
+                                           "summary": store.summary(con, today),
+                                           "sent": store.sent_keys(con, [f"morning:{today}", f"evening:{today}"])})
                 if path == "/api/export":
                     name = f"kanban-{today}.json"
                     return self.send(200, store.export(con),

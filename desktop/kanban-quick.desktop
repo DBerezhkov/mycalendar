@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Канбан: записать
-Comment=Быстро записать задачу в канбан
+Name=Задачи: записать
+Comment=Быстро записать задачу (Ctrl+Alt+Space)
 Exec=kanban-quick
 Icon=kanban-quick
 Terminal=false
@@ -9,5 +9,5 @@ Categories=Office;
 Actions=board;
 
 [Desktop Action board]
-Name=Открыть канбан
+Name=Открыть календарь
 Exec=kanban-quick --board

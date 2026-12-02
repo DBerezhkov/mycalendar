@@ -1,0 +1,11 @@
+[Unit]
+Description=Задачи: системные уведомления и сводки
+After=kanban.service
+
+[Service]
+ExecStart=/usr/bin/python3 /home/brzhkv/Custom/kanban/notifier.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

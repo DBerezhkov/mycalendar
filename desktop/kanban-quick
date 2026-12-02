@@ -1,7 +1,7 @@
 #!/bin/sh
-# Быстро записать задачу: маленькое окно /quick канбана. С --board — открыть саму доску.
+# Быстро записать задачу: маленькое окно /quick. С --board — открыть календарь.
 # Адрес канбана — первой строкой в ~/.config/kanban-quick/url (по умолчанию локальный).
 URL=$(head -n1 "${XDG_CONFIG_HOME:-$HOME/.config}/kanban-quick/url" 2>/dev/null | tr -d '\r' | sed 's:[[:space:]/]*$::')
 URL=${URL:-http://localhost:8766}
 [ "$1" = --board ] && exec xdg-open "$URL/"
-exec google-chrome --app="$URL/quick#app" --window-size=460,300
+exec google-chrome --app="$URL/quick#app" --window-size=480,260

@@ -609,6 +609,12 @@ def mark_notified(con, key, sent_at=None, snooze_until=None):
                 (key, sent_at, snooze_until))
 
 
+def sent_keys(con, keys):
+    """Какие из служебных ключей (утренняя/вечерняя сводка за день) уже отправлены."""
+    q = f"SELECT key FROM notif WHERE sent_at IS NOT NULL AND key IN ({', '.join('?' * len(keys))})"
+    return [r[0] for r in con.execute(q, keys)]
+
+
 def summary(con, today):
     v = view(con, today, today, today)
     mine = [i for i in v["items"] if i["date"] == today]
