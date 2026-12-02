@@ -14,7 +14,7 @@
   --text: #a9b7c6; --muted: #9a9d9f; --faint: #6b6e70;
   --primary: #cc7832; --on-primary: #2b2b2b;
   --urgent: #e05555; --ok: #6a8759; --pick: #ffc66d; --ok-bg: rgba(106, 135, 89, .32); --ok-text: #b5cea8;
-  --task: #6897bb; --task-bg: rgba(104, 151, 187, .16); --rec: #9876aa; --rec-bg: rgba(152, 118, 170, .22);
+  --task: #6897bb; --task-bg: rgba(104, 151, 187, .16); --rec: #b89bd0; --rec-bg: rgba(152, 118, 170, .24);
   --weekend: rgba(0, 0, 0, .1); --today: #cc7832;
   --shadow: 0 1px 2px rgba(0, 0, 0, .35); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
 }
