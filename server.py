@@ -27,7 +27,9 @@ HOST = os.environ.get("KANBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("KANBAN_PORT", "8766"))
 PASSWORD = os.environ.get("KANBAN_PASSWORD", "")
 FILES = {"/": ("index.html", "text/html"), "/quick": ("quick.html", "text/html"),
-         "/logic.js": ("logic.js", "text/javascript")}
+         "/logic.js": ("logic.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),
+         "/fonts/inter-cyrillic.woff2": ("fonts/inter-cyrillic.woff2", "font/woff2"),
+         "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2")}
 PLACES = ("", "home", "pc", "out")
 COOKIE = "kanban"
 MAX_BODY = 64 * 1024
@@ -144,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
     def send(self, code, body, ctype="application/json", headers=()):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
-        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype.startswith("font/") else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         for k, v in headers:

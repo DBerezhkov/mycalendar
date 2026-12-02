@@ -4,32 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Канбан: быстро записать</title>
+<link rel="stylesheet" href="/theme.css">
 <style>
-:root {
-  --bg: #16181d; --card: #2a2e38; --text: #e8e9ed; --muted: #8b90a0;
-  --accent: #7aa2f7; --urgent: #f7768e; --ok: #9ece6a; --line: #333846;
-}
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f4f4f1; --card: #fff; --text: #22242a; --muted: #6b6f7b;
-          --accent: #3d63c9; --urgent: #c9314a; --ok: #3f8a2a; --line: #d6d6d0; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
-form { display: grid; gap: 12px; }
-input { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
-        border-radius: 8px; padding: 12px 14px; width: 100%; font-size: 18px; }
-input:focus { outline: none; border-color: var(--accent); }
-#cols { display: flex; flex-wrap: wrap; gap: 6px; }
-#cols label { cursor: pointer; }
+body { padding: 18px; }
+form { display: grid; gap: 14px; }
+#text { font-size: 16px; padding: 12px 14px; }
+/* Срочность — сегменты на всю ширину (радиокнопки, чтобы работали стрелки). */
+#cols { display: flex; gap: 2px; padding: 2px; background: var(--col); border: 1px solid var(--line); border-radius: 9px; }
+#cols label { flex: 1; cursor: pointer; }
 #cols input { position: absolute; opacity: 0; width: 0; }
-#cols span { display: block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
-#cols input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
-#cols input[value=urgent]:checked + span { background: var(--urgent); border-color: var(--urgent); }
-#cols input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-footer { display: flex; align-items: center; gap: 10px; }
-button { font: inherit; color: #fff; background: var(--accent); border: 0; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-a { color: var(--accent); margin-left: auto; text-decoration: none; }
-#msg { color: var(--muted); min-height: 1.4em; }
+#cols span { display: block; text-align: center; white-space: nowrap; padding: 6px 4px; border-radius: 7px;
+             font-size: 13px; font-weight: 500; color: var(--muted); transition: background .12s, color .12s; }
+#cols span:hover { color: var(--text); }
+#cols input:checked + span { background: var(--card); color: var(--text); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+#cols input[value=urgent] + span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+             background: var(--urgent); margin-right: 6px; vertical-align: 1px; }
+#cols input[value=urgent]:checked + span { color: var(--urgent); }
+#cols input:focus-visible + span { outline: 2px solid var(--muted); outline-offset: 1px; }
+footer { display: flex; align-items: center; gap: 12px; }
+footer button { margin-left: auto; }
+a { color: var(--muted); text-decoration: none; font-size: 13px; }
+a:hover { color: var(--text); }
+kbd { font: inherit; font-size: 11px; opacity: .6; margin-left: 6px; }
+#msg { font-size: 13px; color: var(--muted); min-height: 1.4em; margin-top: 12px; }
 #msg.ok { color: var(--ok); }
 #msg.err { color: var(--urgent); }
 #login { display: none; }
@@ -39,26 +36,26 @@ body.login #login { display: grid; }
 </head>
 <body>
 <form id="add" autocomplete="off">
-  <input id="text" placeholder="Что сделать?  (#дом #комп #вне)" maxlength="500" autofocus>
+  <input id="text" placeholder="Что сделать?   #дом #комп #вне" maxlength="500" autofocus>
   <div id="cols">
-    <label><input type="radio" name="col" value="urgent"><span>🔥 Срочно</span></label>
+    <label><input type="radio" name="col" value="urgent"><span>Срочно</span></label>
     <label><input type="radio" name="col" value="today"><span>Сегодня</span></label>
-    <label><input type="radio" name="col" value="week"><span>На неделе</span></label>
-    <label><input type="radio" name="col" value="month"><span>В месяце</span></label>
+    <label><input type="radio" name="col" value="week"><span>Неделя</span></label>
+    <label><input type="radio" name="col" value="month"><span>Месяц</span></label>
     <label><input type="radio" name="col" value="small" checked><span>Мелочь</span></label>
   </div>
-  <footer><button>Добавить</button><a href="/" target="_blank" id="board">Открыть канбан ↗</a></footer>
+  <footer><a href="/" target="_blank" id="board">Открыть канбан ↗</a><button class="primary">Добавить<kbd>↵</kbd></button></footer>
 </form>
 <form id="login">
   <input type="password" name="password" placeholder="Пароль от канбана" autocomplete="current-password" required>
-  <footer><button>Войти</button></footer>
+  <footer><button class="primary">Войти</button></footer>
 </form>
 <div id="msg"></div>
 
 <script src="/logic.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-const NAMES = { urgent: "🔥 Срочно", today: "Сегодня", week: "На неделе", month: "В месяце", small: "Мелочи" };
+const NAMES = { urgent: "Срочно", today: "Сегодня", week: "На неделе", month: "В месяце", small: "Мелочи" };
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 let tasks = [];
 
@@ -99,7 +96,7 @@ async function submit() {
   }
   $("#text").value = ""; // записано — повторный Enter уже ничего не добавит
   const where = NAMES[q.task.urgent ? "urgent" : columnOf(q.task, today())];
-  say(q.full ? `В срочном уже ${URGENT_LIMIT} — положил в «Сегодня»` : `✓ В «${where}»`, "ok");
+  say(q.full ? `В срочном уже ${URGENT_LIMIT} — положил в «Сегодня»` : `Добавлено в «${where}»`, "ok");
   setTimeout(done, 700);
 }
 

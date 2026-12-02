@@ -117,6 +117,12 @@ class Tasks(Base):
             self.assertIn("text/html", r.headers["Content-Type"])
             self.assertIn(b'src="/logic.js"', r.read())
 
+    def test_theme_and_fonts(self):
+        for path, ctype in (("/theme.css", "text/css; charset=utf-8"), ("/fonts/inter-cyrillic.woff2", "font/woff2"),
+                            ("/fonts/inter-latin.woff2", "font/woff2")):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+                self.assertEqual((r.status, r.headers["Content-Type"]), (200, ctype))
+
 
 class Auth(Base):
     password = "секрет"

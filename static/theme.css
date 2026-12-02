@@ -1,0 +1,59 @@
+/* Общая тема доски и окна быстрого добавления. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url(/fonts/inter-cyrillic.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url(/fonts/inter-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  color-scheme: dark;
+  --bg: #0e0e10; --col: #141417; --card: #1c1c20; --card-hover: #222227; --surface: #18181b;
+  --line: rgba(255, 255, 255, .07); --line-strong: rgba(255, 255, 255, .13); --ring: rgba(255, 255, 255, .08);
+  --text: #ececef; --muted: #8b8b94; --faint: #5d5d67;
+  --primary: #ececef; --on-primary: #0e0e10;
+  --urgent: #f2555a; --ok: #3ecf8e; --pick: #f5a524;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .5);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f7f7f8; --col: #efeff1; --card: #fff; --card-hover: #fcfcfd; --surface: #fff;
+    --line: rgba(0, 0, 0, .07); --line-strong: rgba(0, 0, 0, .14); --ring: rgba(0, 0, 0, .06);
+    --text: #18181b; --muted: #6b6b74; --faint: #a1a1aa;
+    --primary: #18181b; --on-primary: #fff;
+    --urgent: #e5484d; --ok: #16a34a; --pick: #d97706;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .06); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .18);
+  }
+}
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+body { margin: 0; background: var(--bg); color: var(--text);
+       font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+       font-feature-settings: "cv11", "ss03"; -webkit-font-smoothing: antialiased; }
+b, .num { font-variant-numeric: tabular-nums; }
+
+button { font: inherit; font-weight: 500; color: var(--text); background: transparent; border: 1px solid var(--line-strong);
+         border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+button:hover { background: var(--card-hover); border-color: var(--faint); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+button.primary, button.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+button.primary:hover { opacity: .88; }
+button.danger { color: var(--urgent); border-color: transparent; }
+button.danger:hover { background: color-mix(in srgb, var(--urgent) 12%, transparent); border-color: transparent; }
+
+input, select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line-strong);
+                border-radius: 8px; padding: 9px 12px; width: 100%; transition: border-color .12s, box-shadow .12s; }
+input::placeholder { color: var(--faint); }
+input:focus { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px var(--ring); }
+input[type=checkbox] { width: 16px; height: 16px; padding: 0; accent-color: var(--ok); }
+
+/* Сегменты: группа кнопок-переключателей в одной плашке. */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--bg);
+       border: 1px solid var(--line); border-radius: 9px; }
+.seg button { border: 0; border-radius: 7px; padding: 4px 10px; color: var(--muted); }
+.seg button:hover { background: var(--card-hover); color: var(--text); }
+.seg button.on { background: var(--card); color: var(--text); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+
+/* Цветная точка перед названием: срочно, готово, в работе. */
+.dot::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+               margin-right: 8px; vertical-align: 1px; background: currentColor; }
