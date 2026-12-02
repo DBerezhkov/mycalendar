@@ -53,7 +53,10 @@ def valid_time(s):
 
 
 def is_num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:  # целое больше float
+        return False
 
 
 def connect(path):
@@ -100,7 +103,7 @@ def migrate_kanban(con, today):
     """Задачи старой канбан-доски → новая модель. Ничего не удаляет: старые поля остаются в
     колонках и копией в legacy, поэтому миграцию можно откатить. Выполняется один раз (meta.schema)."""
     t = today.isoformat()
-    week_end = today + timedelta(days=7 - today.weekday() if today.weekday() == 6 else 6 - today.weekday())
+    week_end = today + timedelta(days=7 if today.weekday() == 6 else 6 - today.weekday())
     for r in con.execute("SELECT * FROM tasks WHERE legacy IS NULL").fetchall():
         if r["done_at"]:
             col = "done"
@@ -289,10 +292,11 @@ def search(con, q, today, limit=100):
         return []
     hit = lambda *xs: any(q in (x or "").casefold() for x in xs)
     out = [task_item(r, today) for r in con.execute("SELECT * FROM tasks") if hit(r["title"], r["note"])]
-    horizon = (D(today) + timedelta(days=800)).isoformat()
     for s in con.execute("SELECT * FROM series").fetchall():
         if hit(s["title"], s["note"]):
-            nxt = next(iter(dates(_rule(s), D(s["start"]), D(max(today, s["start"])), D(horizon))), None)
+            r = _rule(s)
+            horizon = D(max(today, s["start"])) + timedelta(days=800 * r.get("interval", 1))
+            nxt = next(iter(dates(r, D(s["start"]), D(max(today, s["start"])), horizon)), None)
             item = occ_item(s, nxt.isoformat(), None, today) if nxt else occ_item(s, s["start"], None, today)
             out.append(item | {"rec": True, "series_hit": True, "ended": nxt is None})
         for e in con.execute("SELECT * FROM occ WHERE series_id = ? AND ov != '{}' AND cancelled = 0", (s["id"],)):
@@ -424,7 +428,8 @@ def _end_before(con, s, orig):
         if rule["count"] == 0:
             raise Bad("empty")
     else:
-        rule["until"] = (D(orig) - timedelta(days=1)).isoformat()
+        end = (D(orig) - timedelta(days=1)).isoformat()
+        rule["until"] = min(rule["until"], end) if rule.get("until") else end
     con.execute("UPDATE series SET rule = ?, updated = ? WHERE id = ?", (json.dumps(rule), now_ms(), s["id"]))
 
 
@@ -433,6 +438,8 @@ def _shift_rule(rule, delta, new_start):
     r = dict(rule)
     if r["freq"] == "week":
         r["days"] = sorted({(d + delta) % 7 for d in r["days"]})
+    if r["freq"] == "month" and r.get("monthly") == "last" and delta:
+        r["monthly"] = "day"  # сдвинутый «последний день» — уже не последний: повторять в то же число
     if r["freq"] == "month" and r.get("monthly") == "nth":
         r["wd"] = new_start.weekday()
         last = new_start.day + 7 > calendar.monthrange(new_start.year, new_start.month)[1]
@@ -471,8 +478,14 @@ def update_series(con, sid, orig, scope, data, today):
         # «Не повторять» / «Без даты»: серия заканчивается, этот экземпляр становится разовой задачей
         e = con.execute("SELECT * FROM occ WHERE series_id = ? AND orig = ?", (sid, orig)).fetchone()
         cur = occ_item(s, orig, e, today)
-        if orig == s["start"] or (_rule(s).get("count") is not None and _count_before(s, D(orig)) == 0):
-            con.execute("DELETE FROM occ WHERE series_id = ?", (sid,))
+        whole = orig == s["start"] or (_rule(s).get("count") is not None and _count_before(s, D(orig)) == 0)
+        later = "" if whole else "AND orig > ?"
+        # выполненные экземпляры, которые иначе исчезли бы вместе с серией, становятся разовыми задачами
+        for x in con.execute(f"SELECT * FROM occ WHERE series_id = ? AND orig != ? AND done_at IS NOT NULL "
+                             f"AND cancelled = 0 {later}", (sid, orig) + (() if whole else (orig,))).fetchall():
+            xi = occ_item(s, x["orig"], x, today)
+            create(con, {"title": xi["title"], "note": xi["note"], "due": xi["date"], "done_at": xi["done_at"]}, today)
+        if whole:
             con.execute("DELETE FROM series WHERE id = ?", (sid,))
         else:
             _end_before(con, s, orig)
@@ -497,6 +510,7 @@ def update_series(con, sid, orig, scope, data, today):
             for e in con.execute(f"SELECT orig FROM occ WHERE series_id = ? ORDER BY orig {order}", (sid,)).fetchall():
                 o2 = (D(e["orig"]) + timedelta(days=delta)).isoformat()
                 con.execute("UPDATE occ SET orig = ? WHERE series_id = ? AND orig = ?", (o2, sid, e["orig"]))
+        _drop_overrides(con, sid, (D(orig) + timedelta(days=delta)).isoformat(), fields)
         bump(con)
         e = con.execute("SELECT * FROM occ WHERE series_id = ? AND orig = ?",
                         (sid, (D(orig) + timedelta(days=delta)).isoformat())).fetchone()
@@ -513,8 +527,26 @@ def update_series(con, sid, orig, scope, data, today):
     item = create_series(con, base | {"due": new_start.isoformat(), "rule": rule}, today)
     con.execute("UPDATE occ SET series_id = ?, orig = date(orig, ?) WHERE series_id = ? AND orig >= ?",
                 (item["id"], f"{delta:+d} days", sid, orig))
+    if not delta:  # те же даты под новой серией — уже показанные напоминания не повторяются
+        pre = f"s{sid}:"
+        for (k,) in con.execute("SELECT key FROM notif WHERE key LIKE ?", (pre + "%",)).fetchall():
+            if k[len(pre):len(pre) + 10] >= orig:
+                con.execute("UPDATE OR IGNORE notif SET key = ? WHERE key = ?", (f"s{item['id']}:" + k[len(pre):], k))
+    _drop_overrides(con, item["id"], new_start.isoformat(), fields)
     bump(con)
     return item
+
+
+def _drop_overrides(con, sid, orig, fields):
+    """Правка «все»/«эта и последующие» задаёт значения серии; у самого редактируемого экземпляра
+    его прежние собственные значения этих полей больше не должны их перекрывать."""
+    e = con.execute("SELECT ov FROM occ WHERE series_id = ? AND orig = ?", (sid, orig)).fetchone()
+    if not e:
+        return
+    ov = json.loads(e["ov"])
+    if any(k in ov for k in fields):
+        ov = {k: v for k, v in ov.items() if k not in fields}
+        con.execute("UPDATE occ SET ov = ? WHERE series_id = ? AND orig = ?", (json.dumps(ov, ensure_ascii=False), sid, orig))
 
 
 def delete_series(con, sid, orig, scope):
@@ -543,7 +575,7 @@ def detach(con, sid, orig, today, position=None):
     e = con.execute("SELECT * FROM occ WHERE series_id = ? AND orig = ?", (sid, orig)).fetchone()
     cur = occ_item(s, orig, e, today)
     upsert_occ(con, sid, orig, {"cancelled": 1})
-    data = {"title": cur["title"], "note": cur["note"]}
+    data = {"title": cur["title"], "note": cur["note"], "done_at": cur["done_at"]}
     if position is not None:
         data["position"] = position
     return create(con, data, today)
@@ -710,9 +742,12 @@ def import_data(con, data, mode):
 
 
 def backup(db_path, dest):
+    """Копия базы; оборванная на середине не выдаёт себя за готовую (сначала .part, потом переименование)."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with closing(sqlite3.connect(db_path, timeout=10)) as src, closing(sqlite3.connect(dest)) as dst:
+    part = dest + ".part"
+    with closing(sqlite3.connect(db_path, timeout=10)) as src, closing(sqlite3.connect(part)) as dst:
         src.backup(dst)
+    os.replace(part, dest)
 
 
 def daily_backup(db_path, folder, today, keep=7):

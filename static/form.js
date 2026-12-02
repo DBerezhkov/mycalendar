@@ -91,7 +91,7 @@ function TaskForm(root, { onSubmit, onCancel, onDelete }) {
     <footer><button type="button" class="tf-del danger">Удалить</button><span class="tf-gap"></span>
       <button type="button" class="tf-cancel">Отмена</button><button type="button" class="tf-ok primary">Добавить задачу</button></footer>`;
   const el = s => $(s, root);
-  let v = {}, busy = false, customOpen = false;
+  let v = {}, busy = false, customOpen = false, editing = false;
 
   function render() {
     const t = today(), tm = L.addDays(t, 1), d = v.date;
@@ -169,7 +169,7 @@ function TaskForm(root, { onSubmit, onCancel, onDelete }) {
     const oldStart = v.date;
     v.date = d;
     if (!d) { v.rule = null; v.remind = null; customOpen = false; } // без даты нет повторения и напоминания
-    else if (v.rule && oldStart && oldStart !== d) { // правило «от даты»: пересчитать пресет от новой даты
+    else if (v.rule && oldStart && oldStart !== d && !editing) { // новая задача: пресет «от даты» пересчитать от новой даты
       const p = L.presetOf(v.rule, oldStart);
       if (p !== "custom") v.rule = L.presetRule(p, d);
     }
@@ -218,6 +218,7 @@ function TaskForm(root, { onSubmit, onCancel, onDelete }) {
     // edit: true — правка существующей (кнопки «Сохранить», «Удалить»)
     open(value = {}, { edit = false, focus = "title" } = {}) {
       v = { title: "", note: "", date: null, remind: null, rule: null, missed: "skip", ...value };
+      editing = edit; // у существующей серии перенос одной даты не меняет правило
       v.noteOpen = !!v.note;
       customOpen = !!(v.rule && L.presetOf(v.rule, v.date || today()) === "custom");
       el(".tf-title").value = v.title;

@@ -184,6 +184,52 @@ class Series(Base):
         self.assertEqual(self.on("2026-12-05", v), ["x"])
         self.assertEqual(t["kind"], "task")
 
+    def test_edit_all_overrides_own_title_of_that_instance(self):
+        s = self.series("x", "2026-12-01", {"freq": "day"})
+        self.do(store.update_series, s["id"], "2026-12-03", "one", {"title": "особый"}, TODAY)
+        self.do(store.update_series, s["id"], "2026-12-03", "all", {"title": "z"}, TODAY)
+        self.assertEqual(self.on("2026-12-03"), ["z"])
+        self.do(store.update_series, s["id"], "2026-12-04", "one", {"title": "особый"}, TODAY)
+        self.do(store.update_series, s["id"], "2026-12-04", "following", {"title": "w"}, TODAY)
+        self.assertEqual(self.on("2026-12-04"), ["w"])
+
+    def test_detach_done_keeps_done(self):
+        s = self.series("x", "2026-12-01", {"freq": "day"})
+        self.do(store.update_series, s["id"], "2026-12-02", "one", {"done_at": 5}, TODAY)
+        self.do(store.detach, s["id"], "2026-12-02", TODAY)
+        self.assertEqual(self.do(store.count_done_since, 0), 1)
+
+    def test_split_keeps_sent_reminders(self):
+        s = self.series("x", "2026-12-01", {"freq": "day"}, remind="09:00")
+        r = [i for i in store.reminders(self.con, TODAY, TODAY, TODAY)][0]
+        with self.con:
+            store.mark_notified(self.con, r["nkey"], sent_at=1)
+        self.do(store.update_series, s["id"], TODAY, "following", {"title": "y"}, TODAY)
+        r = store.reminders(self.con, TODAY, TODAY, TODAY)
+        self.assertEqual([(i["title"], i["sent_at"]) for i in r], [("y", 1)])  # не повторится
+
+    def test_stop_repeating_keeps_later_done(self):
+        s = self.series("x", "2026-12-01", {"freq": "day"})
+        self.do(store.update_series, s["id"], "2026-12-05", "one", {"done_at": 7}, TODAY)
+        self.do(store.update_series, s["id"], "2026-12-03", "following", {"rule": None}, TODAY)
+        v = self.view()
+        self.assertEqual(self.on("2026-12-05", v), ["x✓"])
+        self.assertEqual(self.on("2026-12-06", v), [])
+
+    def test_split_does_not_extend_ended_series(self):
+        s = self.series("x", "2026-12-01", {"freq": "day", "until": "2026-12-03"})
+        self.do(store.update_series, s["id"], "2026-12-03", "one", {"done_at": 1}, TODAY)
+        self.do(store.update_series, s["id"], "2026-12-01", "all", {"rule": {"freq": "day", "until": "2026-12-02"}}, TODAY)
+        self.do(store.update_series, s["id"], "2026-12-03", "following", {"title": "y"}, TODAY)
+        self.assertEqual(self.on("2026-12-02"), ["x"])
+        self.assertEqual(self.on("2026-12-04"), [])
+
+    def test_move_last_day_series(self):
+        s = self.series("x", "2026-11-30", {"freq": "month", "monthly": "last"})
+        self.do(store.update_series, s["id"], "2026-12-31", "all", {"date": "2027-01-01"}, TODAY)
+        v = self.view("2026-11-01", "2027-03-31")
+        self.assertIn("x", self.on("2027-01-01", v))  # перетащенный экземпляр не пропал
+
     def test_task_to_series_and_back(self):
         t = self.do(store.create, {"title": "x", "due": "2026-12-01"}, TODAY)
         s = self.do(store.update_task, t["id"], {"rule": {"freq": "day"}}, TODAY)

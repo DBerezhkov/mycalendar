@@ -152,17 +152,21 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/(tasks|series)/(\d+)(/detach)?", path)
         if m:
             kind, oid, detach = m[1], int(m[2]), m[3]
-            if kind == "tasks" and not detach and method in ("PATCH", "DELETE"):
-                return self.write(lambda con: store.delete_task(con, oid) or {"ok": True} if method == "DELETE"
-                                  else store.update_task(con, oid, self.json(), today))
+            if kind == "tasks" and not detach and method == "DELETE":
+                return self.write(lambda con: store.delete_task(con, oid) or {"ok": True})
+            if kind == "tasks" and not detach and method == "PATCH":
+                b = self.json()
+                return self.write(lambda con: store.update_task(con, oid, b, today))
             if kind == "series":
                 orig, scope = self.qdate("orig"), self.q("scope", "one")
                 if detach and method == "POST":
-                    pos = (self.json() or {}).get("position")
+                    b = self.json()
+                    pos = b.get("position") if isinstance(b, dict) else None
                     return self.write(lambda con: store.detach(con, oid, orig, today,
                                                                pos if store.is_num(pos) else None))
                 if not detach and method == "PATCH":
-                    return self.write(lambda con: store.update_series(con, oid, orig, scope, self.json(), today))
+                    b = self.json()
+                    return self.write(lambda con: store.update_series(con, oid, orig, scope, b, today))
                 if not detach and method == "DELETE":
                     return self.write(lambda con: store.delete_series(con, oid, orig, scope) or {"ok": True})
             return self.send(404, {"error": "not found"})
@@ -193,9 +197,11 @@ class Handler(BaseHTTPRequestHandler):
                                      headers=[("Content-Disposition", f'attachment; filename="{name}"')])
             return self.send(404, {"error": "not found"})
         if path == "/api/tasks" and method == "POST":
-            return self.write(lambda con: store.create(con, self.json(), today), 201)
+            b = self.json()
+            return self.write(lambda con: store.create(con, b, today), 201)
         if path == "/api/settings" and method == "PUT":
-            return self.write(lambda con: store.put_settings(con, self.json()))
+            b = self.json()
+            return self.write(lambda con: store.put_settings(con, b))
         if path == "/api/notified" and method == "POST":
             b = self.json()
             if not isinstance(b, dict):

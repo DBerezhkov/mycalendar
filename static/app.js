@@ -77,10 +77,16 @@ const dayItems = d => S.data.items.filter(i => i.date === d && visible(i)).sort(
 
 // --- операции с задачей ---
 const occPath = (i, scope) => `/api/series/${i.id}?orig=${i.orig}&scope=${scope}`;
+const chains = {};
+function queued(key, fn) { // «выполнено» → «отменить» быстро подряд: сервер получит их в том же порядке
+  const p = (chains[key] || Promise.resolve()).catch(() => {}).then(fn);
+  chains[key] = p;
+  return p;
+}
 function setDone(i, done) {
   const done_at = done ? Date.now() : null;
-  const p = mutate(() => localChange(i.key, { done_at }),
-    () => i.kind === "task" ? api("PATCH", `/api/tasks/${i.id}`, { done_at }) : api("PATCH", occPath(i, "one"), { done_at }));
+  const p = mutate(() => localChange(i.key, { done_at }), () => queued(i.key,
+    () => i.kind === "task" ? api("PATCH", `/api/tasks/${i.id}`, { done_at }) : api("PATCH", occPath(i, "one"), { done_at })));
   if (done) {
     requestAnimationFrame(() => $$(`[data-key="${CSS.escape(i.key)}"] .cb`).forEach(b => b.classList.add("pop")));
     toast("Задача выполнена", { action: "Отменить", onAction: () => setDone({ ...i, done_at }, false) });
@@ -116,7 +122,8 @@ async function detachOcc(i, position) {
 async function removeItem(i) {
   if (i.kind === "task") {
     const copy = { title: i.title, note: i.note, due: i.date, remind: i.remind, done_at: i.done_at, position: i.position };
-    await mutate(() => removeLocal(i.key), () => api("DELETE", `/api/tasks/${i.id}`)).catch(() => {});
+    try { await mutate(() => removeLocal(i.key), () => api("DELETE", `/api/tasks/${i.id}`)); }
+    catch (e) { return; } // не удалилась — и восстанавливать нечего
     toast("Задача удалена", { action: "Отменить", onAction: () => mutate(null, () => api("POST", "/api/tasks", copy)).catch(() => {}) });
     return;
   }
@@ -178,7 +185,7 @@ async function saveForm(v) {
   const s = S.data.series[i.id], ch = {};
   for (const k of ["title", "note", "remind"]) if ((v[k] || null) !== (i[k] || null)) ch[k] = v[k];
   if (v.date !== i.date) ch.date = v.date;
-  const ruleChanged = JSON.stringify(v.rule) !== JSON.stringify(s.rule);
+  const ruleChanged = normRule(v.rule) !== normRule(s.rule);
   if (ruleChanged) ch.rule = v.rule;
   if (v.rule && v.missed !== s.missed) ch.missed = v.missed;
   if (!Object.keys(ch).length) { taskDlg.close(); return; }
@@ -187,6 +194,12 @@ async function saveForm(v) {
   if (!scope) return;
   await api("PATCH", occPath(i, scope), ch);
   taskDlg.close(); announce(); load();
+}
+
+function normRule(r) { // {freq, interval: 1, until: null} и {interval: 1, freq} — одно и то же правило
+  if (!r) return "null";
+  const o = { interval: 1, ...r };
+  return JSON.stringify(Object.keys(o).filter(k => o[k] != null && !(Array.isArray(o[k]) && !o[k].length)).sort().map(k => [k, o[k]]));
 }
 
 // --- диалоги выбора ---
