@@ -48,29 +48,22 @@ body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; ove
 .more-link { border: 0; padding: 0 6px; height: 20px; font-size: 12px; color: var(--muted); text-align: left; flex: none; }
 .more-link:hover { color: var(--text); }
 
-/* карточка задачи в календаре */
-.chip { display: flex; align-items: center; gap: 5px; height: 22px; flex: none; padding: 0 6px 0 3px; border-radius: 5px;
-        background: var(--task-bg); font-size: 12.5px; cursor: pointer; min-width: 0; }
+/* плашка задачи (календарь и правая панель): клик — сделано / не сделано */
+.chip { display: flex; align-items: center; gap: 5px; height: 22px; flex: none; padding: 0 7px; border-radius: 6px;
+        font-size: 12.5px; cursor: pointer; min-width: 0; }
+.chip, .row { background: var(--task-bg); border: 1px solid color-mix(in srgb, var(--task) 45%, transparent);
+              transition: background .15s, border-color .15s, color .15s; }
 .chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip .tm { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip .rep { width: 12px; height: 12px; color: var(--rec); }
-.chip.rec { background: var(--rec-bg); }
-.chip.st-done, .row.st-done { background: var(--ok-bg); color: var(--ok-text); }
-.chip.st-overdue { box-shadow: inset 2px 0 0 var(--urgent); }
-.chip.st-missed { background: transparent; color: var(--faint); }
+.chip.rec, .row.rec { background: var(--rec-bg); border-color: color-mix(in srgb, var(--rec) 45%, transparent); }
+.chip.st-overdue, .row.st-overdue { border-color: var(--urgent); box-shadow: inset 3px 0 0 var(--urgent); }
+.chip.st-missed, .row.st-missed { background: transparent; border-style: dashed; border-color: var(--line-strong); color: var(--faint); }
 .chip.st-missed .rep { color: var(--faint); }
-
-/* круглый чекбокс */
-.cb { flex: none; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1.5px solid var(--task); background: transparent;
-      display: grid; place-items: center; color: transparent; }
-.cb .ico { width: 10px; height: 10px; stroke-width: 3; }
-.rec .cb { border-color: var(--rec); }
-.st-overdue .cb { border-color: var(--urgent); }
-.st-missed .cb { border-color: var(--faint); }
-.cb:hover { color: var(--muted); background: transparent; }
-.st-done .cb { background: var(--ok); border-color: var(--ok); color: #fff; }
-.cb.pop { animation: pop .3s ease-out; }
-@keyframes pop { 40% { transform: scale(1.3); } }
+.chip.st-done, .row.st-done { background: var(--ok-bg); border-color: var(--ok); color: var(--ok-text); box-shadow: none; }
+.st-done .tm, .st-done .rep, .row.st-done .when { color: var(--ok-text); }
+.chip.pop, .row.pop { animation: pop .25s ease-out; }
+@keyframes pop { 40% { transform: scale(1.04); } }
 
 /* неделя и день */
 .wgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line);
@@ -80,8 +73,7 @@ body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; ove
 .dayview { overflow-y: auto; padding-right: 16px !important; }
 .dv { border: 0; padding: 16px 0; max-width: 760px; background: transparent !important; }
 .dv .dl { overflow: visible; gap: 4px; }
-.dv .chip { height: 34px; font-size: 14px; padding: 0 10px 0 8px; gap: 8px; }
-.dv .cb { width: 17px; height: 17px; }
+.dv .chip { height: 34px; font-size: 14px; padding: 0 12px; gap: 8px; }
 .progress { margin-bottom: 14px; font-size: 13px; color: var(--muted); }
 .bar { height: 4px; border-radius: 2px; background: var(--line-strong); margin-top: 6px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--ok); transition: width .3s; }
@@ -102,8 +94,7 @@ body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; ove
 #qaInput { margin: 4px 0 6px; padding: 6px 10px; }
 .list { display: flex; flex-direction: column; min-height: 8px; border-radius: 8px; }
 .row { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 2px; min-height: 30px; border-radius: 6px; cursor: pointer;
-       font-size: 13.5px; background: var(--task-bg); margin-bottom: 4px; }
-.row.rec { background: var(--rec-bg); }
+       font-size: 13.5px; margin-bottom: 4px; }
 .row:hover, .chip:hover { filter: brightness(1.06); }
 .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .grip { color: var(--faint); opacity: 0; cursor: grab; display: grid; }
@@ -111,7 +102,6 @@ body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; ove
 .row:hover .grip { opacity: 1; }
 .row .when { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .row.st-overdue .when { color: var(--urgent); }
-.row.st-overdue { box-shadow: inset 2px 0 0 var(--urgent); }
 .row .more { opacity: 0; padding: 3px; }
 .row:hover .more, .row .more:focus-visible { opacity: 1; }
 .row .quick { display: none; gap: 2px; }

@@ -88,7 +88,7 @@ function setDone(i, done) {
   const p = mutate(() => localChange(i.key, { done_at }), () => queued(i.key,
     () => i.kind === "task" ? api("PATCH", `/api/tasks/${i.id}`, { done_at }) : api("PATCH", occPath(i, "one"), { done_at })));
   if (done) {
-    requestAnimationFrame(() => $$(`[data-key="${CSS.escape(i.key)}"] .cb`).forEach(b => b.classList.add("pop")));
+    requestAnimationFrame(() => $$(`[data-key="${CSS.escape(i.key)}"]`).forEach(b => b.classList.add("pop")));
     toast("Задача выполнена", { action: "Отменить", onAction: () => setDone({ ...i, done_at }, false) });
   }
   p.catch(() => {});
@@ -246,7 +246,6 @@ function renderTop() {
 function chip(i) {
   const rec = i.kind === "occ";
   return `<div class="chip st-${i.state}${rec ? " rec" : ""}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
-    <button class="cb" data-check aria-label="${i.done_at ? "Отменить выполнение" : "Выполнено"}">${icon("check")}</button>
     <span class="t" data-open>${esc(i.title)}</span>${i.remind ? `<span class="tm">${i.remind}</span>` : ""}${rec ? icon("repeat", "rep") : ""}</div>`;
 }
 function dayHead(d, long) {
@@ -292,7 +291,7 @@ function renderDay() {
 // --- отрисовка: правая панель ---
 function row(i, extra = "") {
   return `<div class="row st-${i.state}${i.kind === "occ" ? " rec" : ""}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
-    <span class="grip">${icon("grip")}</span><button class="cb" data-check aria-label="Выполнено">${icon("check")}</button>
+    <span class="grip">${icon("grip")}</span>
     <span class="t" data-open>${esc(i.title)}</span>${extra}<button class="icon more" data-menu aria-label="Действия">${icon("more")}</button></div>`;
 }
 function renderSide() {
@@ -408,7 +407,6 @@ document.addEventListener("click", e => {
   const k = t.closest("[data-key]"), item = k && find(k.dataset.key);
   const act = t.closest("[data-act]");
   if (act) return runAction(act.dataset.act, find(act.dataset.key));
-  if (t.closest("[data-check]") && item) return setDone(item, !item.done_at);
   if (t.closest("[data-menu]") && item) { e.stopPropagation(); return showMenu(item, t.closest("[data-menu]")); }
   const mv = t.closest("[data-move]");
   if (mv && item) return moveTo(item, mv.dataset.move === "today" ? S.todayStr : L.addDays(S.todayStr, 1));
@@ -477,7 +475,7 @@ qa.addEventListener("keydown", async e => {
 
 // --- перетаскивание ---
 let drag = null, noDrag = false;
-document.addEventListener("pointerdown", e => { noDrag = !!e.target.closest(".cb, [data-menu], .quick, input"); }, true);
+document.addEventListener("pointerdown", e => { noDrag = !!e.target.closest("[data-menu], .quick, input"); }, true);
 document.addEventListener("dragstart", e => {
   const el = e.target.closest && e.target.closest("[data-key]");
   const item = el && find(el.dataset.key);
