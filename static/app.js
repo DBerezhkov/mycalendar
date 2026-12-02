@@ -58,7 +58,7 @@ function localChange(key, ch) {
   const i = { ...base, ...ch };
   i.state = stateOf(i);
   if (i.date && i.date >= from && i.date <= to) S.data.items.push(i);
-  if (!i.date && !i.done_at) S.data.nodate.push(i);
+  if (!i.date && (!i.done_at || base.done_at == null)) S.data.nodate.push(i); // только что сделанная остаётся, зелёной
   if (i.state === "overdue") S.data.overdue.push(i);
   if (i.done_at && !i.date) S.done.items.unshift(i);
 }
@@ -301,7 +301,7 @@ function renderSide() {
   $("#secOverdue .cnt").textContent = od.length;
   $("#overdueList").innerHTML = od.map(i => row(i, `<span class="when">${L.dayLabel(i.date, S.todayStr)}</span>
     <span class="quick"><button data-move="today">Сегодня</button><button data-move="tomorrow">Завтра</button></span>`)).join("");
-  $("#secNodate .cnt").textContent = nd.length;
+  $("#secNodate .cnt").textContent = nd.filter(i => !i.done_at).length;
   $("#nodateList").innerHTML = nd.map(i => row(i)).join("") || `<p class="hint">Сюда попадает всё, что записано без даты.</p>`;
   $("#secDone .cnt").textContent = S.data.done_today ? `сегодня ${S.data.done_today}` : "";
   for (const k of ["overdue", "nodate", "done"]) $(`[data-sec=${k}]`).classList.toggle("collapsed", !!c[k]);
@@ -412,7 +412,12 @@ document.addEventListener("click", e => {
   if (t.closest("[data-menu]") && item) { e.stopPropagation(); return showMenu(item, t.closest("[data-menu]")); }
   const mv = t.closest("[data-move]");
   if (mv && item) return moveTo(item, mv.dataset.move === "today" ? S.todayStr : L.addDays(S.todayStr, 1));
-  if (item && (t.closest("[data-open]") || t.closest(".chip, .row"))) { hidePop(); return openEdit(item); }
+  if (item && t.closest(".chip, .row") && !t.closest("button, .grip")) { // клик по плашке — сделано / не сделано
+    hidePop();
+    clearTimeout(clickT); // двойной клик — правка, поэтому одиночный ждёт чуть-чуть
+    if (e.detail <= 1) clickT = setTimeout(() => setDone(item, !item.done_at), 220);
+    return;
+  }
   const gd = t.closest("[data-goday]");
   if (gd) { hidePop(); return go(gd.dataset.goday, "day"); }
   const add = t.closest("[data-add]");
@@ -432,6 +437,14 @@ document.addEventListener("click", e => {
   // клик по пустому месту дня — новая задача на этот день
   const day = t.closest("#cal [data-date]");
   if (day && !t.closest("button, .chip")) return openNew(day.dataset.date);
+});
+let clickT;
+document.addEventListener("dblclick", e => {
+  const k = e.target.closest(".chip, .row"), item = k && find(k.dataset.key);
+  if (!item || e.target.closest("button, .grip")) return;
+  clearTimeout(clickT);
+  hidePop();
+  openEdit(item);
 });
 document.addEventListener("contextmenu", e => {
   const k = e.target.closest("[data-key]"), item = k && find(k.dataset.key);

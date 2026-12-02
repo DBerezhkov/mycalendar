@@ -230,6 +230,15 @@ class Series(Base):
         v = self.view("2026-11-01", "2027-03-31")
         self.assertIn("x", self.on("2027-01-01", v))  # перетащенный экземпляр не пропал
 
+    def test_nodate_keeps_done_today(self):
+        a = self.do(store.create, {"title": "сегодня"}, TODAY)
+        b = self.do(store.create, {"title": "вчера"}, TODAY)
+        self.do(store.update_task, a["id"], {"done_at": 2000}, TODAY)
+        self.do(store.update_task, b["id"], {"done_at": 500}, TODAY)
+        nd = store.view(self.con, TODAY, TODAY, TODAY, 1000)["nodate"]
+        self.assertEqual([(i["title"], i["done_at"]) for i in nd], [("сегодня", 2000)])
+        self.assertEqual(store.view(self.con, TODAY, TODAY, TODAY)["nodate"], [])  # без day0 — только несделанные
+
     def test_task_to_series_and_back(self):
         t = self.do(store.create, {"title": "x", "due": "2026-12-01"}, TODAY)
         s = self.do(store.update_task, t["id"], {"rule": {"freq": "day"}}, TODAY)

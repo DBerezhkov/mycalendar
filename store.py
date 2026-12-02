@@ -243,14 +243,16 @@ def series_items(con, s, lo, hi, today):
     return out
 
 
-def view(con, lo, hi, today):
+def view(con, lo, hi, today, day0=None):
     """Всё для экрана: задачи в окне дат календаря + «Просроченные» + «Без даты»."""
     items = [task_item(r, today) for r in con.execute(
         "SELECT * FROM tasks WHERE due BETWEEN ? AND ?", (lo, hi))]
     overdue = [task_item(r, today) for r in con.execute(
         "SELECT * FROM tasks WHERE done_at IS NULL AND due < ? ORDER BY due, position", (today,))]
+    # выполненные сегодня (done_at >= day0 — начало дня у клиента) остаются на месте, зелёными, до завтра
     nodate = [task_item(r, today) for r in con.execute(
-        "SELECT * FROM tasks WHERE done_at IS NULL AND due IS NULL ORDER BY position, id")]
+        "SELECT * FROM tasks WHERE due IS NULL AND (done_at IS NULL OR done_at >= ?) ORDER BY position, id",
+        (day0 if day0 is not None else float("inf"),))]
     series = {}
     for s in con.execute("SELECT * FROM series").fetchall():
         series[s["id"]] = series_dict(s)

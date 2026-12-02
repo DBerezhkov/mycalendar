@@ -173,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             with closing(store.connect(DB)) as con:
                 if path == "/api/view":
-                    v = store.view(con, self.qdate("from"), self.qdate("to"), today)
+                    v = store.view(con, self.qdate("from"), self.qdate("to"), today, self.qnum("day0", 0) or None)
                     v["done_today"] = store.count_done_since(con, self.qnum("day0", 0))
                     return self.send(200, v)
                 if path == "/api/version":
