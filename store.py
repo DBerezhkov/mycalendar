@@ -600,7 +600,7 @@ def put_settings(con, data):
             raise Bad(k)
         if k.endswith("_time") and not valid_time(v):
             raise Bad(k)
-        if k == "theme" and v not in ("system", "light", "dark", "bitrix", "dusk", "darcula") or k == "view" and v not in ("month", "week", "day"):
+        if k == "theme" and v not in ("system", "light", "dark", "bitrix", "darcula") or k == "view" and v not in ("month", "week", "day"):
             raise Bad(k)
         if k == "collapsed" and not all(isinstance(x, bool) for x in v.values()):
             raise Bad(k)
