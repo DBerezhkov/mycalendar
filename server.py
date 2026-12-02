@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Личный канбан. Только stdlib + SQLite.
+"""Личный календарь задач. Только stdlib + SQLite. Данные и их логика — в store.py.
 
 Локально:   python3 server.py                    -> http://localhost:8766 (без пароля, только localhost)
 На сервере: KANBAN_PASSWORD=... KANBAN_HOST=0.0.0.0 python3 server.py
@@ -7,18 +7,20 @@
 import hashlib
 import hmac
 import json
-import math
 import os
 import re
 import secrets
-import sqlite3
 import sys
 import threading
 import time
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+import store
+from store import Bad
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
@@ -27,18 +29,21 @@ HOST = os.environ.get("KANBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("KANBAN_PORT", "8766"))
 PASSWORD = os.environ.get("KANBAN_PASSWORD", "")
 FILES = {"/": ("index.html", "text/html"), "/quick": ("quick.html", "text/html"),
+         "/app.js": ("app.js", "text/javascript"), "/form.js": ("form.js", "text/javascript"),
          "/logic.js": ("logic.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),
          "/fonts/inter-cyrillic.woff2": ("fonts/inter-cyrillic.woff2", "font/woff2"),
          "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2")}
-PLACES = ("", "home", "pc", "out")
 COOKIE = "kanban"
-MAX_BODY = 64 * 1024
+MAX_BODY, MAX_IMPORT = 64 * 1024, 32 * 1024 * 1024
 LOGIN_FAILS, LOGIN_WINDOW = 5, 60  # не больше 5 неверных паролей в минуту — на всех
 fails = []
 fails_lock = threading.Lock()
-
-
+write_lock = threading.Lock()  # SQLite пишет один; так запросы не упираются в «database is locked»
 SECRET = b""
+
+
+def backups_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(DB)), "backups")
 
 
 def load_secret():
@@ -62,87 +67,13 @@ def session_token():
     return hmac.new(SECRET, PASSWORD.encode(), hashlib.sha256).hexdigest()
 
 
-def db():
-    con = sqlite3.connect(DB, timeout=5)
-    con.row_factory = sqlite3.Row
-    return con
-
-
 def init_db():
-    with closing(db()) as con, con:
-        con.execute("""CREATE TABLE IF NOT EXISTS tasks (
-            id INTEGER PRIMARY KEY,
-            title TEXT NOT NULL,
-            place TEXT NOT NULL DEFAULT '',
-            due TEXT,              -- YYYY-MM-DD; NULL = «мелочь» без срока
-            urgent INTEGER NOT NULL DEFAULT 0,
-            done_at REAL,          -- ms; NULL = не сделано
-            created REAL NOT NULL
-        )""")
-        cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
-        if "started_at" not in cols:  # ms; не NULL = «сейчас делаю» (такая задача одна)
-            con.execute("ALTER TABLE tasks ADD COLUMN started_at REAL")
-        if "steps" not in cols:  # JSON: [{"t": "шаг", "d": false}, ...]
-            con.execute("ALTER TABLE tasks ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")
-
-
-def row(r):
-    d = dict(r)
-    d["steps"] = json.loads(d["steps"])
-    return d
-
-
-def valid_date(d):
-    if not (isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d, re.ASCII)):
-        return False
-    try:
-        date.fromisoformat(d)
-        return True
-    except ValueError:
-        return False
-
-
-def clean(data, partial):
-    """Проверить поля задачи. Возвращает (dict, ошибка)."""
-    if not isinstance(data, dict):
-        return None, "expected object"
-    out = {}
-    if "title" in data or not partial:
-        t = data.get("title")
-        if not isinstance(t, str) or not t.strip() or len(t) > 500:
-            return None, "title"
-        out["title"] = t.strip()
-    if "place" in data:
-        if data["place"] not in PLACES:
-            return None, "place"
-        out["place"] = data["place"]
-    if "due" in data:
-        d = data["due"]
-        if d is not None and not valid_date(d):
-            return None, "due"
-        out["due"] = d
-    if "urgent" in data:
-        out["urgent"] = 1 if data["urgent"] else 0
-    for k in ("done_at", "started_at"):
-        if k in data:
-            d = data[k]
-            if d is not None and (isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d)):
-                return None, k
-            out[k] = d
-    if out.get("done_at") is not None:
-        out["started_at"] = None  # сделанное перестаёт быть в фокусе
-    if "steps" in data:
-        st = data["steps"]
-        if not (isinstance(st, list) and len(st) <= 50 and all(
-                isinstance(x, dict) and isinstance(x.get("t"), str) and 0 < len(x["t"].strip()) <= 200
-                and isinstance(x.get("d"), bool) for x in st)):
-            return None, "steps"
-        out["steps"] = json.dumps([{"t": x["t"].strip(), "d": x["d"]} for x in st], ensure_ascii=False)
-    return out, None
+    store.init(DB)
 
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 15  # медленный клиент не держит поток вечно
+
     def send(self, code, body, ctype="application/json", headers=()):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
@@ -154,10 +85,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= n <= MAX_BODY:
+            if not 0 <= n <= limit:
                 return None
             return json.loads(self.rfile.read(n) or b"null")
         except ValueError:
@@ -173,8 +104,29 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return False
 
+    # --- разбор запроса ---
+    def q(self, name, default=None):
+        v = self.query.get(name)
+        return v[0] if v else default
+
+    def qdate(self, name, default=None):
+        v = self.q(name, default)
+        if not store.valid_date(v):
+            raise Bad(name)
+        return v
+
+    def qnum(self, name, default):
+        try:
+            v = float(self.q(name, default))
+        except (TypeError, ValueError):
+            raise Bad(name)
+        if not store.is_num(v):
+            raise Bad(name)
+        return v
+
     def route(self, method):
-        path = self.path.split("?", 1)[0]
+        path, _, qs = self.path.partition("?")
+        self.query = parse_qs(qs)
         if method == "GET" and path in FILES:
             name, ctype = FILES[path]
             with open(os.path.join(STATIC, name), "rb") as f:
@@ -188,16 +140,95 @@ class Handler(BaseHTTPRequestHandler):
             return self.login()
         if not self.authed():
             return self.send(401, {"error": "login"})
-        if path == "/api/tasks" and method == "GET":
-            return self.list_tasks()
+        try:
+            today = self.qdate("today", date.today().isoformat())
+            return self.api(method, path, today)
+        except Bad as e:
+            return self.send(400, {"error": str(e)})
+        except LookupError:
+            return self.send(404, {"error": "not found"})
+
+    def api(self, method, path, today):
+        m = re.fullmatch(r"/api/(tasks|series)/(\d+)(/detach)?", path)
+        if m:
+            kind, oid, detach = m[1], int(m[2]), m[3]
+            if kind == "tasks" and not detach and method in ("PATCH", "DELETE"):
+                return self.write(lambda con: store.delete_task(con, oid) or {"ok": True} if method == "DELETE"
+                                  else store.update_task(con, oid, self.json(), today))
+            if kind == "series":
+                orig, scope = self.qdate("orig"), self.q("scope", "one")
+                if detach and method == "POST":
+                    pos = (self.json() or {}).get("position")
+                    return self.write(lambda con: store.detach(con, oid, orig, today,
+                                                               pos if store.is_num(pos) else None))
+                if not detach and method == "PATCH":
+                    return self.write(lambda con: store.update_series(con, oid, orig, scope, self.json(), today))
+                if not detach and method == "DELETE":
+                    return self.write(lambda con: store.delete_series(con, oid, orig, scope) or {"ok": True})
+            return self.send(404, {"error": "not found"})
+        if method == "GET":
+            with closing(store.connect(DB)) as con:
+                if path == "/api/view":
+                    v = store.view(con, self.qdate("from"), self.qdate("to"), today)
+                    v["done_today"] = store.count_done_since(con, self.qnum("day0", 0))
+                    return self.send(200, v)
+                if path == "/api/version":
+                    return self.send(200, {"version": store.version(con)})
+                if path == "/api/done":
+                    limit = int(min(max(self.qnum("limit", 50), 1), 200))
+                    return self.send(200, store.done_list(con, self.qnum("before", 2 ** 53), limit, today))
+                if path == "/api/search":
+                    return self.send(200, store.search(con, self.q("q", "")[:200], today))
+                if path == "/api/settings":
+                    return self.send(200, store.get_settings(con))
+                if path == "/api/reminders":
+                    test = store.get_meta(con, "notify_test")
+                    return self.send(200, {"items": store.reminders(con, self.qdate("from"), self.qdate("to"), today),
+                                           "settings": store.get_settings(con), "test": float(test) if test else None,
+                                           "summary": store.summary(con, today)})
+                if path == "/api/export":
+                    name = f"kanban-{today}.json"
+                    return self.send(200, store.export(con),
+                                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
+            return self.send(404, {"error": "not found"})
         if path == "/api/tasks" and method == "POST":
-            return self.create()
-        m = re.fullmatch(r"/api/tasks/(\d+)", path)
-        if m and method == "PATCH":
-            return self.update(int(m[1]))
-        if m and method == "DELETE":
-            return self.delete(int(m[1]))
+            return self.write(lambda con: store.create(con, self.json(), today), 201)
+        if path == "/api/settings" and method == "PUT":
+            return self.write(lambda con: store.put_settings(con, self.json()))
+        if path == "/api/notified" and method == "POST":
+            b = self.json()
+            if not isinstance(b, dict):
+                raise Bad("expected object")
+
+            def mark(con):
+                if b.get("key") == "test":
+                    con.execute("DELETE FROM meta WHERE k = 'notify_test'")
+                else:
+                    store.mark_notified(con, b.get("key"), b.get("sent_at"), b.get("snooze_until"))
+                return {"ok": True}
+            return self.write(mark)
+        if path == "/api/notify-test" and method == "POST":
+            return self.write(lambda con: store.set_meta(con, "notify_test", store.now_ms()) or {"ok": True})
+        if path == "/api/import" and method == "POST":
+            b = self.body(MAX_IMPORT)
+            if not isinstance(b, dict):
+                raise Bad("expected object")
+            if b.get("mode") == "replace":  # перед полной заменой — копия текущих данных
+                stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
+                store.backup(DB, os.path.join(backups_dir(), f"before-import-{stamp}.db"))
+            return self.write(lambda con: store.import_data(con, b.get("data"), b.get("mode")))
         return self.send(404, {"error": "not found"})
+
+    def json(self):
+        b = self.body()
+        if b is None:
+            raise Bad("bad json")
+        return b
+
+    def write(self, fn, code=200):
+        with write_lock, closing(store.connect(DB)) as con, con:
+            out = fn(con)
+        return self.send(code, out)
 
     def login(self):
         now = time.time()
@@ -215,49 +246,24 @@ class Handler(BaseHTTPRequestHandler):
             fails.append(now)
         return self.send(403, {"error": "wrong password"})
 
-    def list_tasks(self):
-        # Несделанные + сделанные после since (фронт передаёт начало недели — для «Готово» и счётчиков).
-        m = re.search(r"since=(\d+)", self.path)
-        since = min(int(m[1]), 2 ** 53) if m else 0
-        with closing(db()) as con:
-            rows = con.execute("SELECT * FROM tasks WHERE done_at IS NULL OR done_at >= ? ORDER BY id", (since,)).fetchall()
-        self.send(200, [row(r) for r in rows])
-
-    def create(self):
-        data, err = clean(self.body(), partial=False)
-        if err:
-            return self.send(400, {"error": err})
-        data["created"] = time.time() * 1000
-        with closing(db()) as con, con:  # имена колонок только из clean(), значения — параметрами
-            cur = con.execute(f"INSERT INTO tasks ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
-                              tuple(data.values()))
-            r = con.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
-        self.send(201, row(r))
-
-    def update(self, tid):
-        data, err = clean(self.body(), partial=True)
-        if err:
-            return self.send(400, {"error": err})
-        with closing(db()) as con, con:
-            if data.get("started_at") is not None:  # в фокусе только одна задача
-                con.execute("UPDATE tasks SET started_at = NULL WHERE id != ?", (tid,))
-            if data:
-                con.execute(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in data)} WHERE id = ?", (*data.values(), tid))
-            r = con.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
-        self.send(200, row(r)) if r else self.send(404, {"error": "not found"})
-
-    def delete(self, tid):
-        with closing(db()) as con, con:
-            n = con.execute("DELETE FROM tasks WHERE id = ?", (tid,)).rowcount
-        self.send(200, {"ok": True}) if n else self.send(404, {"error": "not found"})
-
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")
     def do_PATCH(self): self.route("PATCH")
+    def do_PUT(self): self.route("PUT")
     def do_DELETE(self): self.route("DELETE")
 
     def log_message(self, *a):
         pass
+
+
+def backup_loop():
+    """Ежедневная копия базы (хранится 7). Проверка раз в час — переживает сон и полночь."""
+    while True:
+        try:
+            store.daily_backup(DB, backups_dir(), date.today().isoformat())
+        except Exception as e:
+            print("backup failed:", e, file=sys.stderr, flush=True)
+        time.sleep(3600)
 
 
 if __name__ == "__main__":
@@ -265,5 +271,6 @@ if __name__ == "__main__":
         sys.exit("Отказываюсь слушать внешний адрес без KANBAN_PASSWORD")
     init_db()
     load_secret()
-    print(f"Канбан: http://{HOST}:{PORT}" + (" (с паролем)" if PASSWORD else " (без пароля)"), flush=True)
+    threading.Thread(target=backup_loop, daemon=True).start()
+    print(f"Задачи: http://{HOST}:{PORT}" + (" (с паролем)" if PASSWORD else " (без пароля)"), flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
