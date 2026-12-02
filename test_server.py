@@ -111,6 +111,12 @@ class Tasks(Base):
     def test_requires_json_content_type(self):
         self.assertEqual(self.api("POST", "/api/tasks", {"title": "x"}, ctype="text/plain")[0], 415)
 
+    def test_quick_page(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/quick") as r:
+            self.assertEqual(r.status, 200)
+            self.assertIn("text/html", r.headers["Content-Type"])
+            self.assertIn(b'src="/logic.js"', r.read())
+
 
 class Auth(Base):
     password = "секрет"

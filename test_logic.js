@@ -77,3 +77,17 @@ test("«Срочно» не больше 3", () => {
 test("«готово» снимает фокус", () => {
   assert.equal(L.patchFor("done", WED).started_at, null);
 });
+
+test("быстрое добавление: колонка, «!» и лимит срочного", () => {
+  const q = (text, col, tasks = []) => L.quickTask(text, col, tasks, WED);
+  assert.deepEqual(q("почта #комп", "small"), { task: { urgent: 0, due: null, title: "почта", place: "pc" }, full: false });
+  assert.equal(q("x", "today").task.due, "2026-11-25");
+  assert.equal(q("x", "week").task.due, "2026-11-29");
+  assert.equal(q("x", "month").task.due, "2026-11-30");
+  assert.deepEqual(q("x", "urgent").task, { urgent: 1, due: null, title: "x", place: "" });
+  assert.equal(q("!x", "small").task.urgent, 1); // «!» сильнее выбранной колонки
+  const u = { urgent: 1 };
+  assert.deepEqual(q("!x", "small", [u, u, u]), { task: { urgent: 0, due: "2026-11-25", title: "x", place: "" }, full: true });
+  for (const col of ["urgent", "today", "week", "month", "small"])
+    assert.equal(L.columnOf(q("x", col).task, WED), col); // задача попадает ровно туда, куда выбрали
+});

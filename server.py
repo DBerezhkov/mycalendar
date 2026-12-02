@@ -26,7 +26,8 @@ DB = os.environ.get("KANBAN_DB", os.path.join(ROOT, "kanban.db"))
 HOST = os.environ.get("KANBAN_HOST", "127.0.0.1")
 PORT = int(os.environ.get("KANBAN_PORT", "8766"))
 PASSWORD = os.environ.get("KANBAN_PASSWORD", "")
-FILES = {"/": ("index.html", "text/html"), "/logic.js": ("logic.js", "text/javascript")}
+FILES = {"/": ("index.html", "text/html"), "/quick": ("quick.html", "text/html"),
+         "/logic.js": ("logic.js", "text/javascript")}
 PLACES = ("", "home", "pc", "out")
 COOKIE = "kanban"
 MAX_BODY = 64 * 1024

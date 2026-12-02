@@ -61,6 +61,16 @@ function parseCapture(text) {
 }
 
 // Мелочь, сделанная как мелочь (без срока и не срочная).
+// Быстрое добавление (/quick): текст + выбранная колонка → тело POST /api/tasks.
+// «!» в тексте = «Срочно»; при полном срочном задача ложится в «Сегодня» (full = true).
+function quickTask(text, col, tasks, today) {
+  const { title, urgent, place } = parseCapture(text);
+  const want = urgent ? "urgent" : col;
+  const full = want === "urgent" && urgentFull(tasks, today);
+  const { done_at, ...p } = patchFor(full ? "today" : want, today);
+  return { task: { urgent: 0, due: null, ...p, title, place }, full };
+}
+
 const isSmallDone = t => !!t.done_at && !t.due && !t.urgent;
 
 function hash(s) { // FNV-1a: детерминированный «случай» без хранения состояния
@@ -81,4 +91,4 @@ function dailyPicks(tasks, today, n = 3, salt = 0) {
   return pool.slice().sort((a, b) => key(a) - key(b) || a.id - b.id).slice(0, n);
 }
 
-if (typeof module !== "undefined") module.exports = { PLACES, URGENT_LIMIT, urgentFull, ymd, endOfWeek, endOfMonth, columnOf, patchFor, parseCapture, isSmallDone, dailyPicks };
+if (typeof module !== "undefined") module.exports = { PLACES, URGENT_LIMIT, urgentFull, ymd, endOfWeek, endOfMonth, columnOf, patchFor, parseCapture, quickTask, isSmallDone, dailyPicks };
