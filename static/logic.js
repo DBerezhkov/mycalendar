@@ -77,7 +77,7 @@ function describeRule(r, start) {
   let t;
   if (r.freq === "day") t = n === 1 ? "Каждый день" : `Каждые ${n} ${plural(n, "день", "дня", "дней")}`;
   else if (r.freq === "week") {
-    const days = r.days || [weekday(start)];
+    const days = r.days && r.days.length ? r.days : [weekday(start)];
     if (n === 1 && days.join() === "0,1,2,3,4") t = "Каждый рабочий день";
     else {
       const on = "по " + joinRu(days.map(d => WD_DAT_PL[d]));

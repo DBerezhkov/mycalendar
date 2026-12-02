@@ -3,114 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Канбан: быстро записать</title>
+<title>Задачи: записать</title>
 <link rel="stylesheet" href="/theme.css">
 <style>
-body { padding: 18px; }
-form { display: grid; gap: 14px; }
-#text { font-size: 16px; padding: 12px 14px; }
-/* Срочность — сегменты на всю ширину (радиокнопки, чтобы работали стрелки). */
-#cols { display: flex; gap: 2px; padding: 2px; background: var(--col); border: 1px solid var(--line); border-radius: 9px; }
-#cols label { flex: 1; cursor: pointer; }
-#cols input { position: absolute; opacity: 0; width: 0; }
-#cols span { display: block; text-align: center; white-space: nowrap; padding: 6px 4px; border-radius: 7px;
-             font-size: 13px; font-weight: 500; color: var(--muted); transition: background .12s, color .12s; }
-#cols span:hover { color: var(--text); }
-#cols input:checked + span { background: var(--card); color: var(--text); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
-#cols input[value=urgent] + span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-             background: var(--urgent); margin-right: 6px; vertical-align: 1px; }
-#cols input[value=urgent]:checked + span { color: var(--urgent); }
-#cols input:focus-visible + span { outline: 2px solid var(--muted); outline-offset: 1px; }
-footer { display: flex; align-items: center; gap: 12px; }
-footer button { margin-left: auto; }
-a { color: var(--muted); text-decoration: none; font-size: 13px; }
-a:hover { color: var(--text); }
-kbd { font: inherit; font-size: 11px; opacity: .6; margin-left: 6px; }
-#msg { font-size: 13px; color: var(--muted); min-height: 1.4em; margin-top: 12px; }
-#msg.ok { color: var(--ok); }
-#msg.err { color: var(--urgent); }
-#login { display: none; }
-body.login #add { display: none; }
+body { padding: 16px; }
+.tf-dates button { padding: 5px 6px; }
+.tf-cancel { display: none; }
+#board { color: var(--muted); text-decoration: none; font-size: 13px; order: -1; }
+#board:hover { color: var(--text); }
+#msg { color: var(--ok); font-size: 13px; margin-top: 10px; min-height: 1.2em; }
+#login { display: none; gap: 10px; }
+body.login #taskForm { display: none; }
 body.login #login { display: grid; }
 </style>
 </head>
 <body>
-<form id="add" autocomplete="off">
-  <input id="text" placeholder="Что сделать?   #дом #комп #вне" maxlength="500" autofocus>
-  <div id="cols">
-    <label><input type="radio" name="col" value="urgent"><span>Срочно</span></label>
-    <label><input type="radio" name="col" value="today"><span>Сегодня</span></label>
-    <label><input type="radio" name="col" value="week"><span>Неделя</span></label>
-    <label><input type="radio" name="col" value="month"><span>Месяц</span></label>
-    <label><input type="radio" name="col" value="small" checked><span>Мелочь</span></label>
-  </div>
-  <footer><a href="/" target="_blank" id="board">Открыть канбан ↗</a><button class="primary">Добавить<kbd>↵</kbd></button></footer>
-</form>
-<form id="login">
-  <input type="password" name="password" placeholder="Пароль от канбана" autocomplete="current-password" required>
-  <footer><button class="primary">Войти</button></footer>
-</form>
+<div id="taskForm"></div>
+<form id="login"><input type="password" name="password" placeholder="Пароль" autocomplete="current-password" required>
+  <button class="primary">Войти</button></form>
 <div id="msg"></div>
 
 <script src="/logic.js"></script>
+<script src="/form.js"></script>
 <script>
-const $ = s => document.querySelector(s);
-const NAMES = { urgent: "Срочно", today: "Сегодня", week: "На неделе", month: "В месяце", small: "Мелочи" };
-const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-let tasks = [];
-
-// Окно, открытое значком (chrome --app …/quick#app), — маленькое, по центру экрана.
-if (location.hash === "#app") {
-  try { resizeTo(460, 300); moveTo(screen.availLeft + (screen.availWidth - 460) / 2, screen.availTop + (screen.availHeight - 300) / 2); } catch (e) {}
+/* global TaskForm, api, announce, login, setTZ, applyTheme, $ */
+// Окно, открытое значком или Ctrl+Alt+Space (chrome --app …/quick#app): маленькое, по центру экрана,
+// растёт по содержимому, когда раскрываются повторение или заметка.
+const APP = location.hash === "#app";
+function fit() {
+  if (!APP) return;
+  const w = 480, h = Math.min(document.body.scrollHeight + (outerHeight - innerHeight), screen.availHeight - 40);
+  try { resizeTo(w, h); } catch (e) {}
+}
+if (APP) {
+  try { resizeTo(480, 240); moveTo(screen.availLeft + (screen.availWidth - 480) / 2, screen.availTop + (screen.availHeight - 240) / 2.5); } catch (e) {}
+  new ResizeObserver(fit).observe(document.body);
 }
 
-function say(text, cls = "") { $("#msg").textContent = text; $("#msg").className = cls; }
-// Закрыть окно, а если это обычная вкладка (телефон) и закрыть нельзя — просто очистить форму.
-function done() { window.close(); $("#text").value = ""; $("#text").focus(); }
+// Закрыть окно; если это обычная вкладка (телефон) и закрыть нельзя — очистить форму для следующей задачи.
+function done() { window.close(); form.open(); }
 
-async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
-  if (r.status === 401) { document.body.classList.add("login"); $("#login input").focus(); throw new Error("login"); }
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
-}
-// Нужны только для лимита «Срочно»; сделанные не считаются, поэтому since — сейчас.
-async function load() { tasks = await api("GET", "/api/tasks?since=" + Date.now()); }
-
-let busy = false; // двойной Enter не должен дать дубль (и обойти лимит «Срочно»)
-$("#add").addEventListener("submit", async e => {
-  e.preventDefault();
-  if (busy) return;
-  busy = true;
-  try { await submit(); } finally { busy = false; }
+const form = TaskForm($("#taskForm"), {
+  async onSubmit(v) {
+    const body = { title: v.title, note: v.note, due: v.date, remind: v.remind };
+    if (v.rule) Object.assign(body, { rule: v.rule, missed: v.missed });
+    await api("POST", "/api/tasks", body); // ошибка — форма покажет её, текст останется
+    announce();
+    $("#msg").textContent = "Записано";
+    setTimeout(() => { $("#msg").textContent = ""; done(); }, 350);
+  },
+  onCancel: () => window.close(),
 });
-async function submit() {
-  const col = $("#add").elements.col.value;
-  if (!parseCapture($("#text").value).title) return $("#text").focus();
-  try { await load(); } catch (err) { if (err.message === "login") return; } // свежий счёт срочного
-  const q = quickTask($("#text").value, col, tasks, today());
-  try { tasks.push(await api("POST", "/api/tasks", q.task)); }
-  catch (err) {
-    if (err.message !== "login") say(/^\d+$/.test(err.message) ? `Не сохранилось: ошибка ${err.message}` : "Не сохранилось: сервер не отвечает", "err");
-    return;
-  }
-  $("#text").value = ""; // записано — повторный Enter уже ничего не добавит
-  const where = NAMES[q.task.urgent ? "urgent" : columnOf(q.task, today())];
-  say(q.full ? `В срочном уже ${URGENT_LIMIT} — положил в «Сегодня»` : `Добавлено в «${where}»`, "ok");
-  setTimeout(done, 700);
-}
+$("footer", $("#taskForm")).insertAdjacentHTML("afterbegin", '<a href="/" target="_blank" id="board">Открыть календарь ↗</a>');
+$("#board").addEventListener("click", () => setTimeout(() => window.close(), 150));
 
+onLogin = () => { document.body.classList.add("login"); $("#login input").focus(); };
 $("#login").addEventListener("submit", async e => {
   e.preventDefault();
-  const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: e.target.elements.password.value }) });
-  if (!r.ok) return say(r.status === 429 ? "Слишком много попыток, подожди минуту" : "Неверный пароль", "err");
-  e.target.reset(); say(""); document.body.classList.remove("login"); $("#text").focus(); load().catch(() => {});
+  const err = await login(e.target.elements.password.value);
+  if (err) { $("#msg").textContent = err; return; }
+  e.target.reset(); $("#msg").textContent = ""; document.body.classList.remove("login"); start();
 });
 
-$("#board").addEventListener("click", () => setTimeout(() => window.close(), 100));
-addEventListener("keydown", e => { if (e.key === "Escape") window.close(); });
-load().catch(() => {});
+async function start() {
+  try {
+    const s = await api("GET", "/api/settings");
+    applyTheme(s.theme); setTZ(s.tz);
+  } catch (e) { if (e.message === "login") return; }
+  form.open();
+}
+start();
 </script>
 </body>
 </html>
