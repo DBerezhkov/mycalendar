@@ -3,91 +3,80 @@ const test = require("node:test");
 const assert = require("node:assert");
 const L = require("./static/logic.js");
 
-const WED = new Date(2026, 10, 25); // среда, 25 ноября 2026
-const SUN = new Date(2026, 10, 29);
-
-test("конец недели и месяца", () => {
-  assert.equal(L.ymd(L.endOfWeek(WED)), "2026-11-29");
-  assert.equal(L.ymd(L.endOfWeek(SUN)), "2026-12-06"); // в воскресенье «неделя» — следующая
-  assert.equal(L.ymd(L.endOfMonth(WED)), "2026-11-30");
+test("даты: арифметика без сдвигов, переход года, високосный год", () => {
+  assert.equal(L.addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(L.addDays("2028-02-28", 1), "2028-02-29");
+  assert.equal(L.addDays("2027-03-28", 1), "2027-03-29"); // переход на летнее время в Европе
+  assert.equal(L.diffDays("2027-01-01", "2026-12-31"), 1);
+  assert.equal(L.weekday("2026-12-07"), 0); // понедельник
+  assert.equal(L.weekday("2026-12-06"), 6); // воскресенье
+  assert.equal(L.daysInMonth(2028, 2), 29);
+  assert.equal(L.addMonths("2026-12-15", 1), "2027-01-01");
+  assert.equal(L.addMonths("2027-01-31", -1), "2026-12-01");
 });
 
-test("колонка из срока", () => {
-  const c = t => L.columnOf(t, WED);
-  assert.equal(c({}), "small");
-  assert.equal(c({ due: "2026-11-20" }), "today"); // просрочено — в «Сегодня»
-  assert.equal(c({ due: "2026-11-25" }), "today");
-  assert.equal(c({ due: "2026-11-29" }), "week");
-  assert.equal(c({ due: "2026-11-30" }), "month");
-  assert.equal(c({ due: "2027-01-10" }), "month");
-  assert.equal(c({ due: "2026-11-30", urgent: 1 }), "urgent");
-  assert.equal(c({ urgent: 1, done_at: 1 }), "done");
+test("сетка месяца с понедельника, только нужные недели", () => {
+  const g = L.monthGrid("2026-12-10");
+  assert.equal(g[0], "2026-11-30");
+  assert.equal(g.length, 35);
+  assert.equal(g[g.length - 1], "2027-01-03");
+  assert.equal(L.monthGrid("2027-02-01").length, 28); // февраль 2027 с понедельника — ровно 4 недели
+  assert.equal(L.monthGrid("2026-08-01").length, 42); // август 2026 — 6 недель
+  assert.deepEqual(L.weekOf("2026-12-02").slice(0, 2), ["2026-11-30", "2026-12-01"]);
+  assert.equal(L.monthTitle("2026-12-02"), "Декабрь 2026");
 });
 
-test("перетаскивание кладёт задачу ровно в ту колонку — в любой день года", () => {
-  for (let d = new Date(2026, 0, 1); d.getFullYear() === 2026; d.setDate(d.getDate() + 1)) {
-    for (const col of ["urgent", "today", "week", "month", "small", "done"]) {
-      const t = { due: "2026-11-01", urgent: 1, done_at: 5, ...L.patchFor(col, d) };
-      assert.equal(L.columnOf(t, d), col, col + " " + L.ymd(d));
-    }
-  }
+test("сегодня и полночь в часовом поясе", () => {
+  const now = new Date(Date.UTC(2026, 11, 2, 23, 30)); // 23:30 UTC
+  assert.equal(L.todayIn("UTC", now), "2026-12-02");
+  assert.equal(L.todayIn("Europe/Berlin", now), "2026-12-03");
+  assert.equal(L.todayIn("America/New_York", now), "2026-12-02");
+  assert.equal(L.dayStartMs("Europe/Berlin", now), Date.UTC(2026, 11, 2, 23, 0));
+  assert.equal(L.dayStartMs("UTC", now), Date.UTC(2026, 11, 2));
 });
 
-test("«в месяце» в конце месяца не проваливается в неделю", () => {
-  assert.equal(L.patchFor("month", new Date(2026, 9, 30)).due, "2026-11-02"); // пт 30 окт
-  assert.equal(L.columnOf({ due: "2026-11-30" }, SUN), "week");
+test("подписи дней", () => {
+  assert.equal(L.dayLabel("2026-12-02", "2026-12-02"), "Сегодня");
+  assert.equal(L.dayLabel("2026-12-01", "2026-12-02"), "Вчера");
+  assert.equal(L.dayLabel("2026-11-30", "2026-12-02"), "30 ноября");
+  assert.equal(L.dayLabel("2025-01-05", "2026-12-02"), "5 января 2025");
+  assert.equal(L.plural(1, "задача", "задачи", "задач"), "задача");
+  assert.equal(L.plural(3, "задача", "задачи", "задач"), "задачи");
+  assert.equal(L.plural(11, "задача", "задачи", "задач"), "задач");
+  assert.equal(L.plural(22, "задача", "задачи", "задач"), "задачи");
 });
 
-test("неделя через неделю становится просрочкой в «Сегодня»", () => {
-  const t = { ...L.patchFor("week", WED) };
-  assert.equal(L.columnOf(t, new Date(2026, 10, 30)), "today");
+test("описание правила по-русски", () => {
+  const d = (r, s = "2026-12-10") => L.describeRule(r, s);
+  assert.equal(d(null), "Не повторять");
+  assert.equal(d({ freq: "day", interval: 1 }), "Каждый день");
+  assert.equal(d({ freq: "day", interval: 2 }), "Каждые 2 дня");
+  assert.equal(d({ freq: "day", interval: 5 }), "Каждые 5 дней");
+  assert.equal(d({ freq: "week", interval: 1, days: [0, 1, 2, 3, 4] }), "Каждый рабочий день");
+  assert.equal(d({ freq: "week", interval: 1, days: [0, 2, 4] }), "Каждую неделю по понедельникам, средам и пятницам");
+  assert.equal(d({ freq: "week", interval: 3, days: [5] }), "Каждые 3 недели по субботам");
+  assert.equal(d({ freq: "month", interval: 1, monthly: "day" }), "10-го числа каждого месяца");
+  assert.equal(d({ freq: "month", interval: 2, monthly: "day" }), "Каждые 2 месяца, 10-го числа");
+  assert.equal(d({ freq: "month", interval: 1, monthly: "nth", nth: 1, wd: 0 }), "В первый понедельник каждого месяца");
+  assert.equal(d({ freq: "month", interval: 1, monthly: "nth", nth: -1, wd: 4 }), "В последнюю пятницу каждого месяца");
+  assert.equal(d({ freq: "month", interval: 1, monthly: "nth", nth: 2, wd: 6 }), "Во второе воскресенье каждого месяца");
+  assert.equal(d({ freq: "month", interval: 1, monthly: "last" }), "В последний день каждого месяца");
+  assert.equal(d({ freq: "year", interval: 1 }, "2026-09-15"), "Каждый год 15 сентября");
+  assert.equal(d({ freq: "day", interval: 1, until: "2026-12-31" }), "Каждый день, до 31 декабря 2026");
+  assert.equal(d({ freq: "day", interval: 1, count: 3 }), "Каждый день, 3 раза");
 });
 
-test("разбор быстрого ввода", () => {
-  assert.deepEqual(L.parseCapture("!позвонить в банк #комп"), { title: "позвонить в банк", urgent: 1, place: "pc" });
-  assert.deepEqual(L.parseCapture("батарейки #Вне"), { title: "батарейки", urgent: 0, place: "out" });
-  assert.deepEqual(L.parseCapture("тег #работа остаётся"), { title: "тег #работа остаётся", urgent: 0, place: "" });
+test("пресеты туда и обратно", () => {
+  const s = "2026-12-02"; // среда
+  for (const [p] of L.PRESETS.slice(0, -1)) assert.equal(L.presetOf(L.presetRule(p, s), s), p);
+  assert.deepEqual(L.presetRule("week", s).days, [2]);
+  assert.equal(L.presetOf({ freq: "week", interval: 1, days: [0, 2] }, s), "custom");
+  assert.equal(L.presetOf({ freq: "day", interval: 1, count: 5 }, s), "custom");
+  assert.equal(L.presetOf({ freq: "month", interval: 1, monthly: "last" }, s), "custom");
 });
 
-test("тройка на сегодня: стабильна, меняется по дням и по «другие»", () => {
-  const old = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, created: 0 }));
-  const ids = (list, day = WED, salt = 0) => L.dailyPicks(list, day, 3, salt).map(t => t.id).join();
-  assert.equal(L.dailyPicks(old, WED).length, 3);
-  assert.equal(ids(old), ids(old.slice().reverse())); // порядок входа не важен
-  const fresh = { id: 99, created: WED.getTime() + 3600e3 };
-  assert.equal(ids([...old, fresh]), ids(old)); // новая мелочь не сбивает тройку
-  assert.notEqual(ids(old), ids(old, SUN));
-  assert.notEqual(ids(old), ids(old, WED, 1));
-  assert.equal(L.dailyPicks([fresh], WED).length, 1); // старых не хватает — берём новые
-});
-
-test("мелочь, сделанная как мелочь", () => {
-  assert.equal(L.isSmallDone({ done_at: 1 }), true);
-  assert.equal(L.isSmallDone({ done_at: 1, due: "2026-11-25" }), false);
-  assert.equal(L.isSmallDone({ done_at: null }), false);
-});
-
-test("«Срочно» не больше 3", () => {
-  const u = { urgent: 1 };
-  assert.equal(L.urgentFull([u, u, { due: "2026-11-25" }], WED), false);
-  assert.equal(L.urgentFull([u, u, u], WED), true);
-  assert.equal(L.urgentFull([u, u, { urgent: 1, done_at: 1 }], WED), false); // сделанное не считается
-});
-
-test("«готово» снимает фокус", () => {
-  assert.equal(L.patchFor("done", WED).started_at, null);
-});
-
-test("быстрое добавление: колонка, «!» и лимит срочного", () => {
-  const q = (text, col, tasks = []) => L.quickTask(text, col, tasks, WED);
-  assert.deepEqual(q("почта #комп", "small"), { task: { urgent: 0, due: null, title: "почта", place: "pc" }, full: false });
-  assert.equal(q("x", "today").task.due, "2026-11-25");
-  assert.equal(q("x", "week").task.due, "2026-11-29");
-  assert.equal(q("x", "month").task.due, "2026-11-30");
-  assert.deepEqual(q("x", "urgent").task, { urgent: 1, due: null, title: "x", place: "" });
-  assert.equal(q("!x", "small").task.urgent, 1); // «!» сильнее выбранной колонки
-  const u = { urgent: 1 };
-  assert.deepEqual(q("!x", "small", [u, u, u]), { task: { urgent: 0, due: "2026-11-25", title: "x", place: "" }, full: true });
-  for (const col of ["urgent", "today", "week", "month", "small"])
-    assert.equal(L.columnOf(q("x", col).task, WED), col); // задача попадает ровно туда, куда выбрали
+test("позиция между соседями", () => {
+  assert.equal(L.positionBetween(10, 20), 15);
+  assert.ok(L.positionBetween(null, 20) < 20);
+  assert.ok(L.positionBetween(10, null) > 10);
 });
