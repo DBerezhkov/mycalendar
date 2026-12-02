@@ -52,7 +52,8 @@ const sync = "BroadcastChannel" in window ? new BroadcastChannel("kanban-sync") 
 const announce = () => sync && sync.postMessage("changed");
 
 function applyTheme(theme) {
-  if (["light", "dark", "bitrix", "darcula"].includes(theme)) document.documentElement.dataset.theme = theme;
+  theme = { light: "bitrix", dark: "darcula" }[theme] || theme; // старые светлая/тёмная
+  if (theme === "bitrix" || theme === "darcula") document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
 }
 

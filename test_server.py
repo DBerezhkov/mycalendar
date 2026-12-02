@@ -98,7 +98,7 @@ class Api(Base):
 
     def test_settings(self):
         self.assertEqual(self.api("GET", "/api/settings")[1]["theme"], "system")
-        self.assertEqual(self.api("PUT", "/api/settings", {"theme": "dark"})[1]["theme"], "dark")
+        self.assertEqual(self.api("PUT", "/api/settings", {"theme": "darcula"})[1]["theme"], "darcula")
         self.assertEqual(self.api("PUT", "/api/settings", {"theme": "pink"})[0], 400)
 
     def test_export_import_replace_makes_backup(self):

@@ -588,6 +588,7 @@ def get_settings(con):
     for r in con.execute("SELECT k, v FROM settings"):
         if r["k"] in out:
             out[r["k"]] = json.loads(r["v"])
+    out["theme"] = {"light": "bitrix", "dark": "darcula"}.get(out["theme"], out["theme"])  # прежние темы убраны
     return out
 
 
@@ -600,7 +601,7 @@ def put_settings(con, data):
             raise Bad(k)
         if k.endswith("_time") and not valid_time(v):
             raise Bad(k)
-        if k == "theme" and v not in ("system", "light", "dark", "bitrix", "darcula") or k == "view" and v not in ("month", "week", "day"):
+        if k == "theme" and v not in ("system", "bitrix", "darcula") or k == "view" and v not in ("month", "week", "day"):
             raise Bad(k)
         if k == "collapsed" and not all(isinstance(x, bool) for x in v.values()):
             raise Bad(k)

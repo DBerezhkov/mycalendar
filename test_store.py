@@ -268,8 +268,8 @@ class Other(Base):
         self.assertEqual(r2[r[0]["nkey"]], 1)
 
     def test_settings(self):
-        s = self.do(store.put_settings, {"theme": "dark", "morning_on": True})
-        self.assertEqual((s["theme"], s["morning_on"], s["view"]), ("dark", True, "month"))
+        s = self.do(store.put_settings, {"theme": "darcula", "morning_on": True})
+        self.assertEqual((s["theme"], s["morning_on"], s["view"]), ("darcula", True, "month"))
         for bad in ({"theme": "pink"}, {"morning_time": "9:00"}, {"nope": 1}, {"show_done": 1}):
             with self.assertRaises(Bad):
                 self.do(store.put_settings, bad)
