@@ -80,18 +80,28 @@ async function api(method, path, body) {
 // Нужны только для лимита «Срочно»; сделанные не считаются, поэтому since — сейчас.
 async function load() { tasks = await api("GET", "/api/tasks?since=" + Date.now()); }
 
+let busy = false; // двойной Enter не должен дать дубль (и обойти лимит «Срочно»)
 $("#add").addEventListener("submit", async e => {
   e.preventDefault();
+  if (busy) return;
+  busy = true;
+  try { await submit(); } finally { busy = false; }
+});
+async function submit() {
   const col = $("#add").elements.col.value;
   if (!parseCapture($("#text").value).title) return $("#text").focus();
   try { await load(); } catch (err) { if (err.message === "login") return; } // свежий счёт срочного
   const q = quickTask($("#text").value, col, tasks, today());
   try { tasks.push(await api("POST", "/api/tasks", q.task)); }
-  catch (err) { if (err.message !== "login") say("Не сохранилось: сервер не отвечает", "err"); return; }
+  catch (err) {
+    if (err.message !== "login") say(/^\d+$/.test(err.message) ? `Не сохранилось: ошибка ${err.message}` : "Не сохранилось: сервер не отвечает", "err");
+    return;
+  }
+  $("#text").value = ""; // записано — повторный Enter уже ничего не добавит
   const where = NAMES[q.task.urgent ? "urgent" : columnOf(q.task, today())];
   say(q.full ? `В срочном уже ${URGENT_LIMIT} — положил в «Сегодня»` : `✓ В «${where}»`, "ok");
   setTimeout(done, 700);
-});
+}
 
 $("#login").addEventListener("submit", async e => {
   e.preventDefault();

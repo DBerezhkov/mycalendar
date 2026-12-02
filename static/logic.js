@@ -60,7 +60,6 @@ function parseCapture(text) {
   return { title, urgent, place };
 }
 
-// Мелочь, сделанная как мелочь (без срока и не срочная).
 // Быстрое добавление (/quick): текст + выбранная колонка → тело POST /api/tasks.
 // «!» в тексте = «Срочно»; при полном срочном задача ложится в «Сегодня» (full = true).
 function quickTask(text, col, tasks, today) {
@@ -71,6 +70,7 @@ function quickTask(text, col, tasks, today) {
   return { task: { urgent: 0, due: null, ...p, title, place }, full };
 }
 
+// Мелочь, сделанная как мелочь (без срока и не срочная).
 const isSmallDone = t => !!t.done_at && !t.due && !t.urgent;
 
 function hash(s) { // FNV-1a: детерминированный «случай» без хранения состояния
