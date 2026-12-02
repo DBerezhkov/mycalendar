@@ -123,6 +123,13 @@ body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; ove
 #secNodate.over .list { background: var(--task-bg); }
 .dragged { opacity: .4; }
 .ins { box-shadow: 0 -2px 0 var(--today) !important; }
+/* «Без даты»: плашки по ширине текста, сколько влезет в строку */
+#nodateList { display: flex; flex-wrap: wrap; gap: 5px; align-items: flex-start; }
+#nodateList .row { flex: none; max-width: 100%; margin: 0; padding: 0 10px; min-height: 28px; }
+#nodateList .row .t { flex: 0 1 auto; }
+#nodateList .row .grip, #nodateList .row .more { display: none; } /* тянуть — за всю плашку, меню — правым кликом */
+#nodateList .hint { flex-basis: 100%; }
+#nodateList .ins { box-shadow: -4px 0 0 var(--today) !important; }
 
 /* всплывающие */
 .pop { position: fixed; z-index: 20; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;

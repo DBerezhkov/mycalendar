@@ -488,8 +488,10 @@ document.addEventListener("dragstart", e => {
 function dropTarget(e) {
   return e.target.closest && e.target.closest("#cal [data-date], .daypop [data-date], #secNodate");
 }
-function insertPoint(list, y) { // перед каким элементом списка вставить
+function insertPoint(list, x, y) { // перед каким элементом списка вставить
   const rows = $$("[data-key]", list).filter(r => r.dataset.key !== drag.key);
+  if (list.id === "nodateList") // плашки в строку с переносом: выше ряда — раньше; в том же ряду — левее середины
+    return rows.find(r => { const b = r.getBoundingClientRect(); return y < b.top || (y < b.bottom && x < b.left + b.width / 2); }) || null;
   return rows.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; }) || null;
 }
 const listOf = t => t.id === "secNodate" ? $("#nodateList") : $(".dl", t) || t;
@@ -503,7 +505,7 @@ document.addEventListener("dragover", e => {
   if (!t) return;
   e.preventDefault();
   t.classList.add("over");
-  const before = insertPoint(listOf(t), e.clientY);
+  const before = insertPoint(listOf(t), e.clientX, e.clientY);
   if (before) { before.classList.add("ins"); markEl = before; }
 });
 document.addEventListener("drop", e => {
@@ -513,7 +515,7 @@ document.addEventListener("drop", e => {
   e.preventDefault();
   const item = drag, date = t.id === "secNodate" ? null : t.dataset.date, list = listOf(t);
   const keys = $$("[data-key]", list).map(r => r.dataset.key).filter(k => k !== item.key);
-  const beforeEl = insertPoint(list, e.clientY), at = beforeEl ? keys.indexOf(beforeEl.dataset.key) : keys.length;
+  const beforeEl = insertPoint(list, e.clientX, e.clientY), at = beforeEl ? keys.indexOf(beforeEl.dataset.key) : keys.length;
   const pos = k => find(k)?.position;
   const position = keys.length || date !== item.date ? L.positionBetween(at > 0 ? pos(keys[at - 1]) : null, at < keys.length ? pos(keys[at]) : null) : null;
   endDrag();
