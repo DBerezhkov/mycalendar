@@ -62,9 +62,9 @@ const NAMES = { urgent: "🔥 Срочно", today: "Сегодня", week: "Н�
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 let tasks = [];
 
-// Окно, открытое значком (chrome --app), — маленькое, у правого нижнего угла над панелью.
-if (window.outerWidth > 700 && matchMedia("(pointer: fine)").matches) {
-  try { resizeTo(460, 300); moveTo(screen.availLeft + screen.availWidth - 476, screen.availTop + screen.availHeight - 316); } catch (e) {}
+// Окно, открытое значком (chrome --app …/quick#app), — маленькое, по центру экрана.
+if (location.hash === "#app") {
+  try { resizeTo(460, 300); moveTo(screen.availLeft + (screen.availWidth - 460) / 2, screen.availTop + (screen.availHeight - 300) / 2); } catch (e) {}
 }
 
 function say(text, cls = "") { $("#msg").textContent = text; $("#msg").className = cls; }
