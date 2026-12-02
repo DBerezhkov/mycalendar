@@ -18,7 +18,7 @@
 }
 /* Светлая тема: по системе (если не выбрана тёмная) или выбрана явно. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme=dark]) {
+  :root:not([data-theme]) {
     color-scheme: light;
     --bg: #f7f7f8; --col: #efeff1; --card: #fff; --card-hover: #fcfcfd; --surface: #fff;
     --line: rgba(0, 0, 0, .08); --line-strong: rgba(0, 0, 0, .14); --ring: rgba(0, 0, 0, .06);
@@ -40,6 +40,42 @@
   --task: #3b5bdb; --task-bg: rgba(59, 91, 219, .08); --rec: #2b8a5e; --rec-bg: rgba(43, 138, 94, .09);
   --weekend: rgba(0, 0, 0, .018); --today: #3b5bdb;
   --shadow: 0 1px 2px rgba(0, 0, 0, .06); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .18);
+}
+/* Светлая в духе Битрикс24: голубовато-серый фон, белые карточки, голубой акцент. */
+:root[data-theme=bitrix] {
+  color-scheme: light;
+  --bg: #eef2f4; --col: #e3e9ec; --card: #fff; --card-hover: #f5f9fb; --surface: #fff;
+  --line: rgba(82, 92, 105, .12); --line-strong: rgba(82, 92, 105, .22); --ring: rgba(47, 198, 246, .22);
+  --text: #333c48; --muted: #6a737f; --faint: #a8adb4;
+  --primary: #2fc6f6; --on-primary: #1f3a52;
+  --urgent: #ff5752; --ok: #9dcf00; --pick: #f7a700;
+  --task: #2066b0; --task-bg: rgba(47, 198, 246, .14); --rec: #7fa800; --rec-bg: rgba(157, 207, 0, .16);
+  --weekend: rgba(82, 92, 105, .035); --today: #2fc6f6;
+  --shadow: 0 1px 3px rgba(82, 92, 105, .12); --shadow-lg: 0 20px 50px rgba(51, 60, 72, .2);
+}
+/* Посередине: серо-синие сумерки — не слепит, но и не чёрная. */
+:root[data-theme=dusk] {
+  color-scheme: dark;
+  --bg: #3e4451; --col: #464d5b; --card: #525a6a; --card-hover: #5a6374; --surface: #4a515f;
+  --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .17); --ring: rgba(255, 255, 255, .12);
+  --text: #f1f3f6; --muted: #c2c8d2; --faint: #949caa;
+  --primary: #e8ecf2; --on-primary: #3e4451;
+  --urgent: #ff8a80; --ok: #8fd6a6; --pick: #ffc66d;
+  --task: #a9c4ff; --task-bg: rgba(169, 196, 255, .17); --rec: #8fd6a6; --rec-bg: rgba(143, 214, 166, .17);
+  --weekend: rgba(0, 0, 0, .06); --today: #a9c4ff;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .2); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .35);
+}
+/* Тёмная в духе Darcula из JetBrains: графит, приглушённые оранжевый, зелёный, синий. */
+:root[data-theme=darcula] {
+  color-scheme: dark;
+  --bg: #2b2b2b; --col: #313335; --card: #3c3f41; --card-hover: #45494a; --surface: #3c3f41;
+  --line: rgba(255, 255, 255, .07); --line-strong: rgba(255, 255, 255, .13); --ring: rgba(104, 151, 187, .25);
+  --text: #a9b7c6; --muted: #9a9d9f; --faint: #6b6e70;
+  --primary: #cc7832; --on-primary: #2b2b2b;
+  --urgent: #e05555; --ok: #6a8759; --pick: #ffc66d;
+  --task: #6897bb; --task-bg: rgba(104, 151, 187, .16); --rec: #6a8759; --rec-bg: rgba(106, 135, 89, .2);
+  --weekend: rgba(0, 0, 0, .1); --today: #cc7832;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35); --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
 }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
