@@ -44,4 +44,11 @@ ln -sfn "$(cd .. && pwd)/kanban-notify.service" "$U/kanban-notify.service"
 systemctl --user daemon-reload
 systemctl --user enable --now kanban-notify.service >/dev/null 2>&1 || echo "Не удалось включить kanban-notify — см. systemctl --user status kanban-notify"
 
+# Telegram-бот: только если положен токен ($CONF/telegram_token)
+if [ -s "$CONF/telegram_token" ]; then
+  ln -sfn "$(cd .. && pwd)/kanban-telegram.service" "$U/kanban-telegram.service"
+  systemctl --user daemon-reload
+  systemctl --user enable --now kanban-telegram.service >/dev/null 2>&1 || echo "Не удалось включить kanban-telegram — см. systemctl --user status kanban-telegram"
+fi
+
 echo "Готово. Адрес: $(cat "$CONF/url" 2>/dev/null || echo http://localhost:8766). Быстрое добавление: Ctrl+Alt+Space"

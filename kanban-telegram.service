@@ -1,0 +1,11 @@
+[Unit]
+Description=Задачи: Telegram-бот (сообщения → «Без даты»)
+After=kanban.service network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /home/brzhkv/Custom/kanban/telegram_bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

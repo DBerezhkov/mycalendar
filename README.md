@@ -66,6 +66,16 @@ Esc — закрыть. Дату, повтор и напоминание мож�
 - Утренняя и вечерняя сводки включаются в настройках (по умолчанию выключены).
 - «Проверить» в настройках шлёт тестовое уведомление через всю цепочку.
 
+## Telegram-бот
+
+`telegram_bot.py` — служба `kanban-telegram` (user systemd), бот @task_for_dima_bot. Любое сообщение боту —
+задача в «Без даты»: первая строка — название, остальное — заметка, плюс «Из Telegram: имя (@ник)».
+Long polling, внешний адрес не нужен, но работает, пока включён компьютер с сервером.
+
+- Токен — `~/.config/kanban-quick/telegram_token` (не в репозитории), дальше `desktop/install.sh` включит службу.
+- Писать могут все. Ограничить — id пользователей в `~/.config/kanban-quick/telegram_allowed`, по одному
+  в строке (чужому бот отвечает его id). Перезапуск не нужен.
+
 ## Установка и запуск
 
     systemctl --user restart kanban      # сервер (kanban.service), http://localhost:8766
@@ -99,5 +109,5 @@ Esc — закрыть. Дату, повтор и напоминание мож�
 
 ## Тесты
 
-    python3 -m unittest test_recur test_store test_server test_notifier
+    python3 -m unittest test_recur test_store test_server test_notifier test_telegram
     node --test test_logic.js
