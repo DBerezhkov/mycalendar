@@ -310,15 +310,8 @@ function renderSide() {
   $("#secDone .cnt").textContent = S.data.done_today ? `сегодня ${S.data.done_today}` : "";
   for (const k of ["overdue", "nodate", "done"]) $(`[data-sec=${k}]`).classList.toggle("collapsed", !!c[k]);
 }
-function renderDone() {
-  const groups = new Map();
-  for (const i of S.done.items) {
-    const day = L.todayIn(TZ, new Date(i.done_at));
-    if (!groups.has(day)) groups.set(day, []);
-    groups.get(day).push(i);
-  }
-  $("#doneList").innerHTML = [...groups].map(([day, list]) => `<div class="gh">${L.dayLabel(day, S.todayStr)}</div>` +
-    list.map(i => row({ ...i, state: "done" }, i.date ? `<span class="when">${L.shortDate(i.date)}</span>` : "")).join("")).join("")
+function renderDone() { // одним списком, новые первыми, без разбивки по дням
+  $("#doneList").innerHTML = S.done.items.map(i => row({ ...i, state: "done" })).join("")
     || `<p class="hint">Пока ничего. Отмеченные задачи будут здесь.</p>`;
   $("#doneMore").hidden = !S.done.more;
 }
