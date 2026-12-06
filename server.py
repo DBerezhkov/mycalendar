@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
 DB = os.environ.get("KANBAN_DB", os.path.join(ROOT, "kanban.db"))
 HOST = os.environ.get("KANBAN_HOST", "127.0.0.1")
-PORT = int(os.environ.get("KANBAN_PORT", "8766"))
+PORT = int(os.environ.get("KANBAN_PORT") or os.environ.get("PORT") or "8766")  # PORT задаёт Railway
 PASSWORD = os.environ.get("KANBAN_PASSWORD", "")
 FILES = {"/": ("index.html", "text/html"), "/quick": ("quick.html", "text/html"),
          "/app.js": ("app.js", "text/javascript"), "/form.js": ("form.js", "text/javascript"),
