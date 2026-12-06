@@ -160,6 +160,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/films/(\d+)", path)
         if m and method == "DELETE":
             return self.write(lambda con: store.delete_film(con, int(m[1])) or {"ok": True})
+        if m and method == "PATCH":
+            b = self.json()
+            return self.write(lambda con: store.set_watched(con, int(m[1]), b))
         m = re.fullmatch(r"/api/(tasks|series)/(\d+)(/detach)?", path)
         if m:
             kind, oid, detach = m[1], int(m[2]), m[3]

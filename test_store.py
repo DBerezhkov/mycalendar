@@ -382,5 +382,22 @@ class Calendars(Base):
         self.assertEqual(store.films(self.con), [])
 
 
+class Authors(Base):
+    def test_author_kept_and_immutable(self):
+        t = self.do(store.create, {"title": "от Кати", "author": "katya"}, TODAY)
+        self.assertEqual(t["author"], "katya")
+        self.assertEqual(self.do(store.update_task, t["id"], {"title": "x", "author": "dima"}, TODAY)["author"], "katya")
+        s = self.do(store.update_task, t["id"], {"due": TODAY, "rule": {"freq": "day"}}, TODAY)  # → серия
+        self.assertEqual(s["author"], "katya")
+        self.do(store.update_series, s["id"], "2026-12-04", "following", {"title": "y"}, TODAY)
+        self.assertEqual(self.do(store.detach, s["id"], TODAY, TODAY)["author"], "katya")
+        self.assertEqual({i["author"] for i in self.view()["items"]}, {"katya"})
+        self.assertIsNone(self.do(store.create, {"title": "моё"}, TODAY)["author"])
+        self.assertRaises(Bad, store.create, self.con, {"title": "z", "author": "вася"}, TODAY)
+        data = store.export(self.con)
+        self.do(store.import_data, data, "replace")
+        self.assertEqual({r[0] for r in self.con.execute("SELECT author FROM series")}, {"katya"})
+
+
 if __name__ == "__main__":
     unittest.main()

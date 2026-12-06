@@ -29,7 +29,10 @@ const setTZ = tz => { try { L.todayIn(tz); TZ = tz; } catch (e) { TZ = ""; } };
 // --- сервер ---
 let onLogin = () => {};
 let CAL = ""; // чей календарь открыт (shared / dima / katya); пусто — сервер берёт Димин
+// Кто за этим браузером (переключатель «Я: Дима / Катя»); новые задачи подписываются им.
+const ME = () => localStorage.getItem("kanban-who") === "katya" ? "katya" : "dima";
 async function api(method, path, body) {
+  if (method === "POST" && path.split("?")[0] === "/api/tasks" && body && body.author === undefined) body = { ...body, author: ME() };
   const url = path + (path.includes("?") ? "&" : "?") + "today=" + today() + (CAL ? "&cal=" + CAL : "");
   let r;
   try {

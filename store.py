@@ -7,7 +7,8 @@ occ     — то, что отличает конкретный экземпля�
           из серии (cancelled), порядок в дне (position). Ключ — (series_id, orig).
 «Просроченные», «Без даты», «Выполненные» — выборки, а не отдельные записи.
 cal     — чей календарь у задачи/серии: shared (общий), dima, katya. Выборки — по набору календарей.
-films   — общий список фильмов; who — кто записал (dima / katya).
+author  — кто поставил задачу (dima / katya; NULL — старые, считаются Димиными). Только для отображения.
+films   — общий список фильмов; who — кто записал (dima / katya), watched_at — когда отмечен просмотренным.
 Даты — строки YYYY-MM-DD (календарные, без часового пояса); моменты — epoch ms.
 """
 import calendar
@@ -88,7 +89,7 @@ def init(path, today=None):
         for name, ddl in (("started_at", "REAL"), ("steps", "TEXT NOT NULL DEFAULT '[]'"),  # от старой доски
                           ("note", "TEXT NOT NULL DEFAULT ''"), ("remind", "TEXT"), ("position", "REAL"),
                           ("updated", "REAL"), ("uid", "TEXT"), ("legacy", "TEXT"),
-                          ("cal", "TEXT NOT NULL DEFAULT 'dima'")):
+                          ("cal", "TEXT NOT NULL DEFAULT 'dima'"), ("author", "TEXT")):
             if name not in cols:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
         con.execute("""CREATE TABLE IF NOT EXISTS series (
@@ -99,11 +100,16 @@ def init(path, today=None):
             series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE, orig TEXT NOT NULL,
             date TEXT, ov TEXT NOT NULL DEFAULT '{}', done_at REAL, cancelled INTEGER NOT NULL DEFAULT 0,
             position REAL, updated REAL NOT NULL, PRIMARY KEY (series_id, orig))""")
-        if "cal" not in {r[1] for r in con.execute("PRAGMA table_info(series)")}:
+        scols = {r[1] for r in con.execute("PRAGMA table_info(series)")}
+        if "cal" not in scols:
             con.execute("ALTER TABLE series ADD COLUMN cal TEXT NOT NULL DEFAULT 'dima'")
+        if "author" not in scols:
+            con.execute("ALTER TABLE series ADD COLUMN author TEXT")
         con.execute("""CREATE TABLE IF NOT EXISTS films (
             id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, who TEXT NOT NULL,
             created REAL NOT NULL)""")
+        if "watched_at" not in {r[1] for r in con.execute("PRAGMA table_info(films)")}:
+            con.execute("ALTER TABLE films ADD COLUMN watched_at REAL")
         con.execute("CREATE TABLE IF NOT EXISTS notif (key TEXT PRIMARY KEY, sent_at REAL, snooze_until REAL)")
         con.execute("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
@@ -195,6 +201,10 @@ def clean_fields(data, partial):
         out["missed"] = data["missed"]
     if "rule" in data:
         out["rule"] = data["rule"]  # проверяется вместе с датой начала
+    if "author" in data:
+        if data["author"] not in (None, "dima", "katya"):
+            raise Bad("author")
+        out["author"] = data["author"]
     return out
 
 
@@ -205,7 +215,8 @@ def task_item(r, today):
     state = "done" if done else "overdue" if r["due"] and r["due"] < today else "open"
     return {"key": f"t{r['id']}", "kind": "task", "id": r["id"], "title": r["title"], "note": r["note"],
             "date": r["due"], "remind": r["remind"] if r["due"] else None, "done_at": r["done_at"],
-            "position": r["position"] if r["position"] is not None else r["created"], "state": state}
+            "position": r["position"] if r["position"] is not None else r["created"], "state": state,
+            "author": r["author"]}
 
 
 def series_dict(s):
@@ -222,7 +233,8 @@ def occ_item(s, orig, ex, today):
     pos = ex["position"] if ex and ex["position"] is not None else s["position"]
     return {"key": f"s{s['id']}:{orig}", "kind": "occ", "id": s["id"], "orig": orig,
             "title": ov.get("title", s["title"]), "note": ov.get("note", s["note"]), "date": d,
-            "remind": ov.get("remind", s["remind"]), "done_at": done_at, "position": pos, "state": state}
+            "remind": ov.get("remind", s["remind"]), "done_at": done_at, "position": pos, "state": state,
+            "author": s["author"]}
 
 
 def _rule(s):
@@ -353,7 +365,7 @@ def create(con, data, today, cal=DEFAULT_CAL):
     due = f.get("due")
     row = {"title": f["title"], "note": f.get("note", ""), "due": due, "remind": f.get("remind") if due else None,
            "done_at": f.get("done_at"), "position": f.get("position", t), "created": t, "updated": t,
-           "uid": uuid.uuid4().hex, "cal": cal}
+           "uid": uuid.uuid4().hex, "cal": cal, "author": f.get("author")}
     cur = con.execute(f"INSERT INTO tasks ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
     bump(con)
     return task_item(get_task(con, cur.lastrowid), today)
@@ -366,7 +378,8 @@ def update_task(con, tid, data, today):
         start = f.get("due", r["due"])
         if not start:
             raise Bad("rule needs date")
-        base = {"title": r["title"], "note": r["note"], "remind": r["remind"], "position": r["position"]}
+        base = {"title": r["title"], "note": r["note"], "remind": r["remind"], "position": r["position"],
+                "author": r["author"]}
         item = create_series(con, base | {k: v for k, v in f.items() if k in ("title", "note", "remind", "missed", "rule")}
                              | {"due": start}, today, cal=r["cal"])
         if r["done_at"] is not None:
@@ -376,6 +389,7 @@ def update_task(con, tid, data, today):
     f.pop("rule", None)
     f.pop("missed", None)
     f.pop("date", None)
+    f.pop("author", None)  # автор не меняется
     if "due" in f and f["due"] is None:
         f["remind"] = None  # без даты напоминать не о чем
     if f:
@@ -411,7 +425,7 @@ def create_series(con, f, today, uid=None, cal=DEFAULT_CAL):
     row = {"uid": uid or uuid.uuid4().hex, "title": f["title"], "note": f.get("note") or "", "start": start,
            "rule": json.dumps(rule), "remind": f.get("remind"), "missed": f.get("missed", "skip"),
            "position": f.get("position") if f.get("position") is not None else t, "created": t, "updated": t,
-           "cal": cal}
+           "cal": cal, "author": f.get("author")}
     cur = con.execute(f"INSERT INTO series ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
     bump(con)
     s = get_series(con, cur.lastrowid)
@@ -513,8 +527,8 @@ def update_series(con, sid, orig, scope, data, today):
         for x in con.execute(f"SELECT * FROM occ WHERE series_id = ? AND orig != ? AND done_at IS NOT NULL "
                              f"AND cancelled = 0 {later}", (sid, orig) + (() if whole else (orig,))).fetchall():
             xi = occ_item(s, x["orig"], x, today)
-            create(con, {"title": xi["title"], "note": xi["note"], "due": xi["date"], "done_at": xi["done_at"]}, today,
-                   s["cal"])
+            create(con, {"title": xi["title"], "note": xi["note"], "due": xi["date"], "done_at": xi["done_at"],
+                         "author": s["author"]}, today, s["cal"])
         if whole:
             con.execute("DELETE FROM series WHERE id = ?", (sid,))
         else:
@@ -522,7 +536,8 @@ def update_series(con, sid, orig, scope, data, today):
             con.execute("DELETE FROM occ WHERE series_id = ? AND orig >= ?", (sid, orig))
         return create(con, {"title": f.get("title", cur["title"]), "note": f.get("note", cur["note"]),
                             "due": nd if ("date" in f or "due" in f) else cur["date"],
-                            "remind": f.get("remind", cur["remind"]), "done_at": cur["done_at"]}, today, s["cal"])
+                            "remind": f.get("remind", cur["remind"]), "done_at": cur["done_at"], "author": s["author"]},
+                      today, s["cal"])
 
     delta = (D(nd) - D(orig)).days if nd else 0
     split = scope == "following" and orig > s["start"]
@@ -553,7 +568,7 @@ def update_series(con, sid, orig, scope, data, today):
         rule["count"] = old_rule["count"] - _count_before(s, D(orig))
     _end_before(con, s, orig)
     base = {"title": s["title"], "note": s["note"], "remind": s["remind"], "missed": s["missed"],
-            "position": s["position"]} | fields
+            "position": s["position"], "author": s["author"]} | fields
     item = create_series(con, base | {"due": new_start.isoformat(), "rule": rule}, today, cal=s["cal"])
     con.execute("UPDATE occ SET series_id = ?, orig = date(orig, ?) WHERE series_id = ? AND orig >= ?",
                 (item["id"], f"{delta:+d} days", sid, orig))
@@ -605,7 +620,7 @@ def detach(con, sid, orig, today, position=None):
     e = con.execute("SELECT * FROM occ WHERE series_id = ? AND orig = ?", (sid, orig)).fetchone()
     cur = occ_item(s, orig, e, today)
     upsert_occ(con, sid, orig, {"cancelled": 1})
-    data = {"title": cur["title"], "note": cur["note"], "done_at": cur["done_at"]}
+    data = {"title": cur["title"], "note": cur["note"], "done_at": cur["done_at"], "author": s["author"]}
     if position is not None:
         data["position"] = position
     return create(con, data, today, s["cal"])
@@ -626,8 +641,11 @@ def clean_film(data):
     return t.strip(), data["who"]
 
 
+FILM_COLS = "id, title, who, created, watched_at"
+
+
 def films(con):
-    return [dict(r) for r in con.execute("SELECT id, title, who, created FROM films ORDER BY created, id")]
+    return [dict(r) for r in con.execute(f"SELECT {FILM_COLS} FROM films ORDER BY created, id")]
 
 
 def add_film(con, data):
@@ -635,7 +653,17 @@ def add_film(con, data):
     cur = con.execute("INSERT INTO films (uid, title, who, created) VALUES (?, ?, ?, ?)",
                       (uuid.uuid4().hex, title, who, now_ms()))
     bump(con)
-    return dict(con.execute("SELECT id, title, who, created FROM films WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return dict(con.execute(f"SELECT {FILM_COLS} FROM films WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+def set_watched(con, fid, data):
+    if not (isinstance(data, dict) and isinstance(data.get("watched"), bool)):
+        raise Bad("watched")
+    if not con.execute("UPDATE films SET watched_at = ? WHERE id = ?",
+                       (now_ms() if data["watched"] else None, fid)).rowcount:
+        raise LookupError
+    bump(con)
+    return dict(con.execute(f"SELECT {FILM_COLS} FROM films WHERE id = ?", (fid,)).fetchone())
 
 
 def delete_film(con, fid):
@@ -721,8 +749,8 @@ def summary(con, today, cals=(DEFAULT_CAL, "shared")):
 
 def export(con):
     rows = lambda sql: [dict(r) for r in con.execute(sql)]
-    tasks = rows("SELECT uid, title, note, due, remind, done_at, position, created, updated, legacy, cal FROM tasks")
-    series = rows("SELECT uid, title, note, start, rule, remind, missed, position, created, updated, cal FROM series")
+    tasks = rows("SELECT uid, title, note, due, remind, done_at, position, created, updated, legacy, cal, author FROM tasks")
+    series = rows("SELECT uid, title, note, start, rule, remind, missed, position, created, updated, cal, author FROM series")
     for s in series:
         s["rule"] = json.loads(s["rule"])
     occ = rows("SELECT series.uid AS series_uid, occ.orig, occ.date, occ.ov, occ.done_at, occ.cancelled, occ.position, occ.updated "
@@ -731,7 +759,7 @@ def export(con):
         o["ov"] = json.loads(o["ov"])
     return {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "exported_at": now_ms(),
             "tasks": tasks, "series": series, "occ": occ, "settings": get_settings(con),
-            "films": rows("SELECT uid, title, who, created FROM films")}
+            "films": rows("SELECT uid, title, who, created, watched_at FROM films")}
 
 
 def _check_export(data):
@@ -747,6 +775,8 @@ def _check_export(data):
     for x in data["tasks"] + data["series"]:
         if x.get("cal", DEFAULT_CAL) not in CALS:
             raise Bad("cal")
+        if x.get("author") not in (None, "dima", "katya"):
+            raise Bad("author")
     for fm in data.get("films", []):
         clean_film(fm)
     uid_ok = lambda u: isinstance(u, str) and re.fullmatch(r"[0-9a-f]{32}", u)
@@ -781,11 +811,12 @@ def import_data(con, data, mode):
     for t in data["tasks"]:
         if con.execute("SELECT 1 FROM tasks WHERE uid = ?", (t["uid"],)).fetchone():
             continue
-        con.execute("INSERT INTO tasks (uid, title, note, due, remind, done_at, position, created, updated, legacy, cal) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT INTO tasks (uid, title, note, due, remind, done_at, position, created, updated, legacy, cal, author) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (t["uid"], t["title"].strip(), t.get("note") or "", t.get("due"), t.get("remind"), t.get("done_at"),
                      t.get("position") or now_ms(), t.get("created") or now_ms(), t.get("updated") or now_ms(),
-                     t.get("legacy") if isinstance(t.get("legacy"), str) else None, t.get("cal", DEFAULT_CAL)))
+                     t.get("legacy") if isinstance(t.get("legacy"), str) else None, t.get("cal", DEFAULT_CAL),
+                     t.get("author")))
         added += 1
     sid = {}
     for s in data["series"]:
@@ -793,12 +824,12 @@ def import_data(con, data, mode):
         if r:
             sid[s["uid"]] = r[0]
             continue
-        con.execute("INSERT INTO series (uid, title, note, start, rule, remind, missed, position, created, updated, cal) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT INTO series (uid, title, note, start, rule, remind, missed, position, created, updated, cal, author) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (s["uid"], s["title"].strip(), s.get("note") or "", s["start"],
                      json.dumps(clean_rule(s["rule"], D(s["start"]))), s.get("remind"), s.get("missed") or "skip",
                      s.get("position") or now_ms(), s.get("created") or now_ms(), s.get("updated") or now_ms(),
-                     s.get("cal", DEFAULT_CAL)))
+                     s.get("cal", DEFAULT_CAL), s.get("author")))
         sid[s["uid"]] = con.execute("SELECT last_insert_rowid()").fetchone()[0]
         added += 1
     for o in data["occ"]:
@@ -808,8 +839,9 @@ def import_data(con, data, mode):
                      o.get("done_at"), 1 if o.get("cancelled") else 0, o.get("position"), o.get("updated") or now_ms()))
     for fm in data.get("films", []):
         if not con.execute("SELECT 1 FROM films WHERE uid = ?", (fm["uid"],)).fetchone():
-            con.execute("INSERT INTO films (uid, title, who, created) VALUES (?, ?, ?, ?)",
-                        (fm["uid"], fm["title"].strip(), fm["who"], fm.get("created") or now_ms()))
+            w = fm.get("watched_at")
+            con.execute("INSERT INTO films (uid, title, who, created, watched_at) VALUES (?, ?, ?, ?, ?)",
+                        (fm["uid"], fm["title"].strip(), fm["who"], fm.get("created") or now_ms(), w if is_num(w) else None))
             added += 1
     if isinstance(data.get("settings"), dict):
         try:

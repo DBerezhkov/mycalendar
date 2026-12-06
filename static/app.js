@@ -121,7 +121,7 @@ async function detachOcc(i, position) {
 }
 async function removeItem(i) {
   if (i.kind === "task") {
-    const copy = { title: i.title, note: i.note, due: i.date, remind: i.remind, done_at: i.done_at, position: i.position };
+    const copy = { title: i.title, note: i.note, due: i.date, remind: i.remind, done_at: i.done_at, position: i.position, author: i.author };
     try { await mutate(() => removeLocal(i.key), () => api("DELETE", `/api/tasks/${i.id}`)); }
     catch (e) { return; } // не удалилась — и восстанавливать нечего
     toast("Задача удалена", { action: "Отменить", onAction: () => mutate(null, () => api("POST", "/api/tasks", copy)).catch(() => {}) });
@@ -243,9 +243,14 @@ function renderTop() {
   $$("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === S.view));
   $("#todayBtn").disabled = S.cursor === t;
 }
+// Контур цветом автора: на своей доске — только у задач от другого, на общей — у всех.
+function byCls(i) {
+  const a = i.author || "dima";
+  return CAL === "shared" || a !== CAL ? ` by-${a}` : "";
+}
 function chip(i) {
   const rec = i.kind === "occ";
-  return `<div class="chip st-${i.state}${rec ? " rec" : ""}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
+  return `<div class="chip st-${i.state}${rec ? " rec" : ""}${byCls(i)}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
     <span class="t" data-open>${esc(i.title)}</span>${i.remind ? `<span class="tm">${i.remind}</span>` : ""}${rec ? icon("repeat", "rep") : ""}</div>`;
 }
 function dayHead(d, long) {
@@ -290,7 +295,7 @@ function renderDay() {
 
 // --- отрисовка: правая панель ---
 function row(i, extra = "") {
-  return `<div class="row st-${i.state}${i.kind === "occ" ? " rec" : ""}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
+  return `<div class="row st-${i.state}${i.kind === "occ" ? " rec" : ""}${byCls(i)}" draggable="true" data-key="${esc(i.key)}" title="${esc(i.title)}">
     <span class="grip">${icon("grip")}</span>
     <span class="t" data-open>${esc(i.title)}</span>${extra}<button class="icon more" data-menu aria-label="Действия">${icon("more")}</button></div>`;
 }
@@ -669,8 +674,10 @@ function renderWho() { $$("#whoSeg [data-who]").forEach(b => b.classList.toggle(
 $("#whoSeg").onclick = e => {
   const b = e.target.closest("[data-who]");
   if (!b) return;
-  who = b.dataset.who; localStorage.setItem("kanban-who", who); renderWho(); $("#filmInput").focus();
+  who = b.dataset.who; localStorage.setItem("kanban-who", who); renderWho();
+  if (isFilms()) $("#filmInput").focus();
 };
+renderWho();
 async function loadFilms() {
   try {
     const v = await api("GET", "/api/version");
@@ -680,10 +687,12 @@ async function loadFilms() {
   } catch (e) { if (e.message !== "login") toast("Нет связи с сервером", { bad: true }); }
 }
 function renderFilms() {
-  renderWho();
-  $("#filmList").innerHTML = films.length ? films.map(f => `<span class="film who-${f.who}" title="Записал(а): ${WHO[f.who]}">
-    <span class="t">${esc(f.title)}</span><button data-film-del="${f.id}" title="Удалить">${icon("x")}</button></span>`).join("")
-    : '<p class="hint">Пока пусто. Запиши первый фильм.</p>';
+  const plate = f => `<span class="film who-${f.who}" data-film="${f.id}" title="Записал(а): ${WHO[f.who]}. Клик — ${f.watched_at ? "вернуть в список" : "просмотрено"}">
+    <span class="t">${esc(f.title)}</span><button data-film-del="${f.id}" title="Удалить">${icon("x")}</button></span>`;
+  const todo = films.filter(f => !f.watched_at), seen = films.filter(f => f.watched_at).sort((a, b) => b.watched_at - a.watched_at);
+  $("#filmList").innerHTML = todo.map(plate).join("") || '<p class="hint">Пока пусто. Запиши фильм.</p>';
+  $("#watchedList").innerHTML = seen.map(plate).join("") || '<p class="hint">Клик по фильму — и он переедет сюда.</p>';
+  $("#watchedCnt").textContent = seen.length || "";
 }
 $("#filmForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -692,13 +701,21 @@ $("#filmForm").addEventListener("submit", async e => {
   try { await api("POST", "/api/films", { title, who }); inp.value = ""; announce(); loadFilms(); }
   catch (err) { if (err.message !== "login") toast("Не сохранилось: " + err.message, { bad: true }); }
 });
-$("#filmList").onclick = async e => {
-  const b = e.target.closest("[data-film-del]");
-  if (!b) return;
-  const f = films.find(x => x.id === +b.dataset.filmDel);
-  try { await api("DELETE", `/api/films/${f.id}`); announce(); loadFilms(); } catch (err) { return; }
-  toast("Фильм удалён", { action: "Отменить", onAction: () => api("POST", "/api/films", { title: f.title, who: f.who }).then(loadFilms).catch(() => {}) });
-};
+$("#films").addEventListener("click", async e => {
+  const b = e.target.closest("[data-film-del]"), pl = e.target.closest("[data-film]");
+  if (b) {
+    const f = films.find(x => x.id === +b.dataset.filmDel);
+    try { await api("DELETE", `/api/films/${f.id}`); announce(); loadFilms(); } catch (err) { return; }
+    toast("Фильм удалён", { action: "Отменить", onAction: () => api("POST", "/api/films", { title: f.title, who: f.who }).then(loadFilms).catch(() => {}) });
+    return;
+  }
+  if (!pl) return;
+  const f = films.find(x => x.id === +pl.dataset.film), watched = !f.watched_at;
+  f.watched_at = watched ? Date.now() : null; // сразу на экране, потом с сервера
+  renderFilms();
+  try { await api("PATCH", `/api/films/${f.id}`, { watched }); announce(); loadFilms(); }
+  catch (err) { if (err.message !== "login") toast("Не сохранилось: " + err.message, { bad: true }); loadFilms(); }
+});
 
 // --- горячие клавиши ---
 document.addEventListener("keydown", e => {

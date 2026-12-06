@@ -166,6 +166,11 @@ class CalendarsApi(Base):
         code, f, _ = self.api("POST", "/api/films", {"title": "Амели", "who": "dima"})
         self.assertEqual((code, f["who"]), (201, "dima"))
         self.assertEqual([x["title"] for x in self.api("GET", "/api/films")[1]], ["Амели"])
+        code, w, _ = self.api("PATCH", f"/api/films/{f['id']}", {"watched": True})
+        self.assertEqual(code, 200)
+        self.assertIsNotNone(w["watched_at"])
+        self.assertIsNone(self.api("PATCH", f"/api/films/{f['id']}", {"watched": False})[1]["watched_at"])
+        self.assertEqual(self.api("PATCH", f"/api/films/{f['id']}", {"watched": 1})[0], 400)
         self.assertEqual(self.api("DELETE", f"/api/films/{f['id']}")[0], 200)
         self.assertEqual(self.api("GET", "/api/films")[1], [])
 
