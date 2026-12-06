@@ -141,6 +141,8 @@ body.films-tab .calctl, body.films-tab #work { display: none !important; }
 /* перетаскивание: куда можно бросить — видно */
 .dragging #cal .day { outline: 1px dashed var(--line-strong); outline-offset: -3px; }
 .dragging #secNodate .list { outline: 1px dashed var(--line-strong); min-height: 34px; }
+.dragging #secDone { outline: 1px dashed var(--ok); outline-offset: 2px; border-radius: 8px; }
+#secDone.over { background: var(--ok-bg) !important; }
 .over { background: var(--task-bg) !important; }
 #secNodate.over { background: transparent !important; }
 #secNodate.over .list { background: var(--task-bg); }

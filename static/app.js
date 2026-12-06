@@ -295,7 +295,7 @@ function row(i, extra = "") {
     <span class="t" data-open>${esc(i.title)}</span>${extra}<button class="icon more" data-menu aria-label="Действия">${icon("more")}</button></div>`;
 }
 function renderSide() {
-  const c = S.settings.collapsed, od = S.data.overdue, nd = S.data.nodate.slice().sort(byPos);
+  const c = S.settings.collapsed, od = S.data.overdue, nd = S.data.nodate.filter(i => !i.done_at).sort(byPos); // сделанное — в «Выполненных»
   $("#secOverdue").hidden = !od.length;
   $("#secOverdue .cnt").textContent = od.length;
   $("#overdueList").innerHTML = od.map(i => row(i, `<span class="when">${L.dayLabel(i.date, S.todayStr)}</span>
@@ -486,7 +486,7 @@ document.addEventListener("dragstart", e => {
   requestAnimationFrame(() => { document.body.classList.add("dragging"); el.classList.add("dragged"); });
 });
 function dropTarget(e) {
-  return e.target.closest && e.target.closest("#cal [data-date], .daypop [data-date], #secNodate");
+  return e.target.closest && e.target.closest("#cal [data-date], .daypop [data-date], #secNodate, #secDone");
 }
 function insertPoint(list, x, y) { // перед каким элементом списка вставить
   const rows = $$("[data-key]", list).filter(r => r.dataset.key !== drag.key);
@@ -505,7 +505,7 @@ document.addEventListener("dragover", e => {
   if (!t) return;
   e.preventDefault();
   t.classList.add("over");
-  const before = insertPoint(listOf(t), e.clientX, e.clientY);
+  const before = t.id === "secDone" ? null : insertPoint(listOf(t), e.clientX, e.clientY);
   if (before) { before.classList.add("ins"); markEl = before; }
 });
 document.addEventListener("drop", e => {
@@ -513,6 +513,13 @@ document.addEventListener("drop", e => {
   const t = dropTarget(e);
   if (!t) return;
   e.preventDefault();
+  if (t.id === "secDone") { // бросили в «Выполненные» — задача выполнена
+    const item = drag;
+    endDrag();
+    hidePop();
+    if (!item.done_at) setDone(item, true);
+    return;
+  }
   const item = drag, date = t.id === "secNodate" ? null : t.dataset.date, list = listOf(t);
   const keys = $$("[data-key]", list).map(r => r.dataset.key).filter(k => k !== item.key);
   const beforeEl = insertPoint(list, e.clientX, e.clientY), at = beforeEl ? keys.indexOf(beforeEl.dataset.key) : keys.length;

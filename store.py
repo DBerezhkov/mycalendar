@@ -25,7 +25,7 @@ from recur import clean_rule, dates
 
 D = date.fromisoformat
 DEFAULT_SETTINGS = {
-    "theme": "system", "tz": "", "view": "month", "show_done": True, "show_missed": True,
+    "theme": "system", "tz": "", "view": "month", "show_done": False, "show_missed": True,
     "morning_on": False, "morning_time": "10:00", "evening_on": False, "evening_time": "21:00",
     "collapsed": {"overdue": False, "nodate": False, "done": True}, "side_width": 25,
 }
