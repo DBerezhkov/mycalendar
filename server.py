@@ -124,6 +124,14 @@ class Handler(BaseHTTPRequestHandler):
             raise Bad(name)
         return v
 
+    def cals(self, default=(store.DEFAULT_CAL,)):
+        """?cal=dima или ?cal=dima,shared — чьи календари; без параметра — default."""
+        v = self.q("cal")
+        out = tuple(v.split(",")) if v else default
+        if not out or any(c not in store.CALS for c in out):
+            raise Bad("cal")
+        return out
+
     def route(self, method):
         path, _, qs = self.path.partition("?")
         self.query = parse_qs(qs)
@@ -149,6 +157,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
 
     def api(self, method, path, today):
+        m = re.fullmatch(r"/api/films/(\d+)", path)
+        if m and method == "DELETE":
+            return self.write(lambda con: store.delete_film(con, int(m[1])) or {"ok": True})
         m = re.fullmatch(r"/api/(tasks|series)/(\d+)(/detach)?", path)
         if m:
             kind, oid, detach = m[1], int(m[2]), m[3]
@@ -173,23 +184,27 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             with closing(store.connect(DB)) as con:
                 if path == "/api/view":
-                    v = store.view(con, self.qdate("from"), self.qdate("to"), today, self.qnum("day0", 0) or None)
-                    v["done_today"] = store.count_done_since(con, self.qnum("day0", 0))
+                    cals = self.cals()
+                    v = store.view(con, self.qdate("from"), self.qdate("to"), today, self.qnum("day0", 0) or None, cals)
+                    v["done_today"] = store.count_done_since(con, self.qnum("day0", 0), cals)
                     return self.send(200, v)
                 if path == "/api/version":
                     return self.send(200, {"version": store.version(con)})
                 if path == "/api/done":
                     limit = int(min(max(self.qnum("limit", 50), 1), 200))
-                    return self.send(200, store.done_list(con, self.qnum("before", 2 ** 53), limit, today))
+                    return self.send(200, store.done_list(con, self.qnum("before", 2 ** 53), limit, today, self.cals()))
                 if path == "/api/search":
-                    return self.send(200, store.search(con, self.q("q", "")[:200], today))
+                    return self.send(200, store.search(con, self.q("q", "")[:200], today, cals=self.cals()))
                 if path == "/api/settings":
                     return self.send(200, store.get_settings(con))
+                if path == "/api/films":
+                    return self.send(200, store.films(con))
                 if path == "/api/reminders":
                     test = store.get_meta(con, "notify_test")
-                    return self.send(200, {"items": store.reminders(con, self.qdate("from"), self.qdate("to"), today),
+                    cals = self.cals((store.DEFAULT_CAL, "shared"))  # уведомления на этом компьютере — Димины и общие
+                    return self.send(200, {"items": store.reminders(con, self.qdate("from"), self.qdate("to"), today, cals),
                                            "settings": store.get_settings(con), "test": float(test) if test else None,
-                                           "summary": store.summary(con, today),
+                                           "summary": store.summary(con, today, cals),
                                            "sent": store.sent_keys(con, [f"morning:{today}", f"evening:{today}"])})
                 if path == "/api/export":
                     name = f"kanban-{today}.json"
@@ -197,8 +212,13 @@ class Handler(BaseHTTPRequestHandler):
                                      headers=[("Content-Disposition", f'attachment; filename="{name}"')])
             return self.send(404, {"error": "not found"})
         if path == "/api/tasks" and method == "POST":
+            b, cal = self.json(), self.cals()
+            if len(cal) != 1:
+                raise Bad("cal")
+            return self.write(lambda con: store.create(con, b, today, cal[0]), 201)
+        if path == "/api/films" and method == "POST":
             b = self.json()
-            return self.write(lambda con: store.create(con, b, today), 201)
+            return self.write(lambda con: store.add_film(con, b), 201)
         if path == "/api/settings" and method == "PUT":
             b = self.json()
             return self.write(lambda con: store.put_settings(con, b))

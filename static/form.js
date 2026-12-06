@@ -28,8 +28,9 @@ const setTZ = tz => { try { L.todayIn(tz); TZ = tz; } catch (e) { TZ = ""; } };
 
 // --- сервер ---
 let onLogin = () => {};
+let CAL = ""; // чей календарь открыт (shared / dima / katya); пусто — сервер берёт Димин
 async function api(method, path, body) {
-  const url = path + (path.includes("?") ? "&" : "?") + "today=" + today();
+  const url = path + (path.includes("?") ? "&" : "?") + "today=" + today() + (CAL ? "&cal=" + CAL : "");
   let r;
   try {
     r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });

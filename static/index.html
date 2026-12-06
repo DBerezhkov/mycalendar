@@ -9,6 +9,29 @@
 :root { --side: 25%; }
 body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
+/* вкладки: календари и фильмы */
+.tabs { display: flex; gap: 4px; padding: 8px 16px 0; flex: none; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 14px; color: var(--muted); }
+.tabs button:hover { background: transparent; color: var(--text); }
+.tabs button.on { background: transparent; color: var(--text); border-bottom-color: var(--primary); }
+body.films-tab .calctl, body.films-tab #work { display: none !important; }
+
+/* фильмы: плашки, цвет — кто записал */
+#films { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.fadd { display: flex; gap: 8px; align-items: center; max-width: 640px; margin-bottom: 16px; }
+.fadd input { flex: 1; }
+#filmList { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.film { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 12px; border-radius: 8px; font-size: 13.5px;
+        border: 1px solid; max-width: 100%; }
+.film .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.film.who-dima { background: color-mix(in srgb, #3d9be9 22%, transparent); border-color: color-mix(in srgb, #3d9be9 55%, transparent); }
+.film.who-katya { background: color-mix(in srgb, #ec6fa9 22%, transparent); border-color: color-mix(in srgb, #ec6fa9 55%, transparent); }
+.film button { border: 0; padding: 2px; opacity: 0; }
+.film button .ico { width: 13px; height: 13px; }
+.film:hover button, .film button:focus-visible { opacity: 1; }
+#whoSeg button.on[data-who=dima] { background: #3d9be9; border-color: #3d9be9; color: #fff; }
+#whoSeg button.on[data-who=katya] { background: #ec6fa9; border-color: #ec6fa9; color: #fff; }
+
 /* верхняя панель */
 .top { display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
 .brand { font-weight: 600; font-size: 15px; margin-right: 10px; }
@@ -201,16 +224,17 @@ dialog h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 </style>
 </head>
 <body>
+<nav class="tabs" id="tabs"><button data-tab="shared">Общий</button><button data-tab="dima">Димин</button><button data-tab="katya">Катин</button><button data-tab="films">Фильмы</button></nav>
 <header class="top">
   <span class="brand">Задачи</span>
-  <button class="icon" id="prevBtn" title="Назад (←)" data-icon="left"></button>
-  <button class="icon" id="nextBtn" title="Вперёд (→)" data-icon="right"></button>
-  <button id="title" title="Выбрать месяц и год"></button>
-  <button id="todayBtn" title="К сегодняшнему дню (T)">Сегодня</button>
-  <div class="seg" id="viewSeg"><button data-view="month">Месяц</button><button data-view="week">Неделя</button><button data-view="day">День</button></div>
+  <button class="icon calctl" id="prevBtn" title="Назад (←)" data-icon="left"></button>
+  <button class="icon calctl" id="nextBtn" title="Вперёд (→)" data-icon="right"></button>
+  <button class="calctl" id="title" title="Выбрать месяц и год"></button>
+  <button class="calctl" id="todayBtn" title="К сегодняшнему дню (T)">Сегодня</button>
+  <div class="seg calctl" id="viewSeg"><button data-view="month">Месяц</button><button data-view="week">Неделя</button><button data-view="day">День</button></div>
   <span class="gap"></span>
-  <button class="icon" id="searchBtn" title="Поиск (Ctrl+K)" data-icon="search"></button>
-  <button class="primary" id="newBtn" title="Новая задача (N)" data-icon="plus">Новая задача</button>
+  <button class="icon calctl" id="searchBtn" title="Поиск (Ctrl+K)" data-icon="search"></button>
+  <button class="primary calctl" id="newBtn" title="Новая задача (N)" data-icon="plus">Новая задача</button>
   <button class="icon" id="settingsBtn" title="Настройки" data-icon="settings"></button>
 </header>
 
@@ -235,6 +259,14 @@ dialog h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
     </section>
   </aside>
 </div>
+
+<section id="films" hidden>
+  <form class="fadd" id="filmForm">
+    <input id="filmInput" maxlength="300" placeholder="Название фильма и Enter" autocomplete="off">
+    <div class="seg" id="whoSeg" title="Кто записывает"><button type="button" data-who="dima">Дима</button><button type="button" data-who="katya">Катя</button></div>
+  </form>
+  <div id="filmList"></div>
+</section>
 
 <div id="pop" hidden></div>
 <input type="date" id="datePick" tabindex="-1" aria-hidden="true">

@@ -155,5 +155,20 @@ class Auth(Base):
         self.assertEqual(os.stat(os.path.join(self.tmp.name, "secret.key")).st_mode & 0o777, 0o600)
 
 
+class CalendarsApi(Base):
+    def test_cal_param_and_films(self):
+        self.assertEqual(self.api("POST", f"/api/tasks?cal=katya&{T}", {"title": "катино"})[0], 201)
+        self.assertEqual(self.api("POST", f"/api/tasks?{T}", {"title": "мое"})[0], 201)  # без cal — Димин
+        self.assertEqual([i["title"] for i in self.api("GET", VIEW + "&cal=katya")[1]["nodate"]], ["катино"])
+        self.assertEqual([i["title"] for i in self.api("GET", VIEW)[1]["nodate"]], ["мое"])
+        self.assertEqual(self.api("GET", VIEW + "&cal=evil")[0], 400)
+        self.assertEqual(self.api("POST", f"/api/tasks?cal=dima,katya&{T}", {"title": "x"})[0], 400)
+        code, f, _ = self.api("POST", "/api/films", {"title": "Амели", "who": "dima"})
+        self.assertEqual((code, f["who"]), (201, "dima"))
+        self.assertEqual([x["title"] for x in self.api("GET", "/api/films")[1]], ["Амели"])
+        self.assertEqual(self.api("DELETE", f"/api/films/{f['id']}")[0], 200)
+        self.assertEqual(self.api("GET", "/api/films")[1], [])
+
+
 if __name__ == "__main__":
     unittest.main()

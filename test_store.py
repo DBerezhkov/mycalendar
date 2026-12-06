@@ -345,5 +345,42 @@ class Migration(unittest.TestCase):
             self.assertEqual(json.loads(note["legacy"])["due"], "2026-12-06")  # старая дата не потеряна
 
 
+class Calendars(Base):
+    def test_calendars_are_separate(self):
+        self.do(store.create, {"title": "мое"}, TODAY)
+        self.do(store.create, {"title": "катино", "due": TODAY}, TODAY, "katya")
+        self.do(store.create, {"title": "общее", "due": TODAY, "rule": {"freq": "day"}}, TODAY, "shared")
+        titles = lambda cals: sorted(i["title"] for v in [store.view(self.con, TODAY, TODAY, TODAY, cals=cals)]
+                                     for i in v["items"] + v["nodate"])
+        self.assertEqual(titles(("dima",)), ["мое"])
+        self.assertEqual(titles(("katya",)), ["катино"])
+        self.assertEqual(titles(("shared",)), ["общее"])
+        self.assertEqual([i["title"] for i in store.search(self.con, "о", TODAY, cals=("katya",))], ["катино"])
+        self.assertRaises(Bad, store.view, self.con, TODAY, TODAY, TODAY, None, ("чужой",))
+
+    def test_series_split_keeps_calendar(self):
+        it = self.do(store.create, {"title": "йога", "due": TODAY, "rule": {"freq": "day"}}, TODAY, "katya")
+        self.do(store.update_series, it["id"], "2026-12-04", "following", {"title": "йога 2"}, TODAY)
+        self.do(store.detach, it["id"], TODAY, TODAY)
+        self.assertEqual({r[0] for r in self.con.execute("SELECT cal FROM series UNION SELECT cal FROM tasks")}, {"katya"})
+
+    def test_reminders_default_dima_and_shared(self):
+        for cal in ("dima", "katya", "shared"):
+            self.do(store.create, {"title": cal, "due": TODAY, "remind": "10:00"}, TODAY, cal)
+        self.assertEqual(sorted(i["title"] for i in store.reminders(self.con, TODAY, TODAY, TODAY)), ["dima", "shared"])
+
+    def test_films_and_export(self):
+        self.do(store.add_film, {"title": "Брат", "who": "katya"})
+        self.assertRaises(Bad, store.add_film, self.con, {"title": "x", "who": "кто-то"})
+        self.do(store.create, {"title": "катино"}, TODAY, "katya")
+        data = store.export(self.con)
+        self.do(store.import_data, data, "replace")
+        self.assertEqual([(f["title"], f["who"]) for f in store.films(self.con)], [("Брат", "katya")])
+        self.assertEqual(self.con.execute("SELECT cal FROM tasks").fetchone()[0], "katya")
+        fid = store.films(self.con)[0]["id"]
+        self.do(store.delete_film, fid)
+        self.assertEqual(store.films(self.con), [])
+
+
 if __name__ == "__main__":
     unittest.main()

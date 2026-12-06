@@ -1,5 +1,5 @@
 // Главный экран: календарь (месяц / неделя / день) + панель «Просроченные / Без даты / Выполненные».
-/* global L, $, $$, esc, icon, api, login, sync, announce, applyTheme, TaskForm, today, setTZ, TZ, onLogin:writable */
+/* global L, $, $$, esc, icon, api, login, sync, announce, applyTheme, TaskForm, today, setTZ, TZ, onLogin:writable, CAL:writable */
 
 const S = {
   settings: null, view: "month", cursor: null, todayStr: null,
@@ -633,10 +633,70 @@ function toast(msg, { bad = false, action = "", onAction = null } = {}) {
   toastT = setTimeout(() => el.classList.remove("on"), action ? 5000 : 3000);
 }
 
+// --- вкладки: Общий / Димин / Катин календарь (одна база, поле cal) и Фильмы ---
+const TABS = ["shared", "dima", "katya", "films"];
+let TAB = TABS.includes(localStorage.getItem("kanban-tab")) ? localStorage.getItem("kanban-tab") : "dima";
+const isFilms = () => TAB === "films";
+function setTab(t) {
+  TAB = t;
+  localStorage.setItem("kanban-tab", t);
+  $$("#tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.body.classList.toggle("films-tab", isFilms());
+  $("#films").hidden = !isFilms();
+  hidePop();
+  if (isFilms()) return loadFilms();
+  CAL = t;
+  S.data = { items: [], overdue: [], nodate: [], series: {}, done_today: 0, version: 0 };
+  S.done = { items: [], more: false };
+  render();
+  load();
+}
+$("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b && b.dataset.tab !== TAB) setTab(b.dataset.tab); };
+const refresh = () => isFilms() ? loadFilms() : load();
+
+// --- фильмы: общий список, цвет плашки — кто записал ---
+let films = [], filmsVersion = -1;
+let who = localStorage.getItem("kanban-who") === "katya" ? "katya" : "dima";
+const WHO = { dima: "Дима", katya: "Катя" };
+function renderWho() { $$("#whoSeg [data-who]").forEach(b => b.classList.toggle("on", b.dataset.who === who)); }
+$("#whoSeg").onclick = e => {
+  const b = e.target.closest("[data-who]");
+  if (!b) return;
+  who = b.dataset.who; localStorage.setItem("kanban-who", who); renderWho(); $("#filmInput").focus();
+};
+async function loadFilms() {
+  try {
+    const v = await api("GET", "/api/version");
+    films = await api("GET", "/api/films");
+    filmsVersion = v.version;
+    renderFilms();
+  } catch (e) { if (e.message !== "login") toast("Нет связи с сервером", { bad: true }); }
+}
+function renderFilms() {
+  renderWho();
+  $("#filmList").innerHTML = films.length ? films.map(f => `<span class="film who-${f.who}" title="Записал(а): ${WHO[f.who]}">
+    <span class="t">${esc(f.title)}</span><button data-film-del="${f.id}" title="Удалить">${icon("x")}</button></span>`).join("")
+    : '<p class="hint">Пока пусто. Запиши первый фильм.</p>';
+}
+$("#filmForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const inp = $("#filmInput"), title = inp.value.trim();
+  if (!title) return;
+  try { await api("POST", "/api/films", { title, who }); inp.value = ""; announce(); loadFilms(); }
+  catch (err) { if (err.message !== "login") toast("Не сохранилось: " + err.message, { bad: true }); }
+});
+$("#filmList").onclick = async e => {
+  const b = e.target.closest("[data-film-del]");
+  if (!b) return;
+  const f = films.find(x => x.id === +b.dataset.filmDel);
+  try { await api("DELETE", `/api/films/${f.id}`); announce(); loadFilms(); } catch (err) { return; }
+  toast("Фильм удалён", { action: "Отменить", onAction: () => api("POST", "/api/films", { title: f.title, who: f.who }).then(loadFilms).catch(() => {}) });
+};
+
 // --- горячие клавиши ---
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !pop.hidden) { hidePop(); return; }
-  if ($("dialog[open]")) return;
+  if ($("dialog[open]") || isFilms()) return;
   const typing = e.target.matches("input, textarea, select, [contenteditable]");
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyK") {
     if (!typing) { e.preventDefault(); openSearch(); }
@@ -662,7 +722,7 @@ $("#loginForm").addEventListener("submit", async e => {
 });
 
 // --- синхронизация: другое окно (быстрое добавление, телефон, уведомления) что-то поменяло ---
-if (sync) sync.onmessage = () => load();
+if (sync) sync.onmessage = () => refresh();
 setInterval(async () => {
   if (document.hidden || !S.settings) return;
   if (today() !== S.todayStr) { // наступил новый день: «сегодня» и «просроченные» пересчитываются
@@ -671,9 +731,9 @@ setInterval(async () => {
     if (wasToday) S.cursor = S.todayStr;
     return load();
   }
-  try { const v = await api("GET", "/api/version"); if (v.version !== S.data.version) load(); } catch (e) {}
+  try { const v = await api("GET", "/api/version"); if (v.version !== (isFilms() ? filmsVersion : S.data.version)) refresh(); } catch (e) {}
 }, 5000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.settings) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.settings) refresh(); });
 
 // --- старт ---
 async function start() {
@@ -688,6 +748,10 @@ async function start() {
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("date") && /^\d{4}-\d{2}-\d{2}$/.test(h.get("date"))) { S.cursor = h.get("date"); S.view = "day"; }
   history.replaceState(null, "", location.pathname);
+  if (h.get("open") && TAB === "films") TAB = "dima"; // из уведомления — сразу в календарь
+  if (TAB === "films") return setTab(TAB);
+  CAL = TAB;
+  $$("#tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB));
   await load();
   const key = h.get("open");
   if (key && find(key)) openEdit(find(key));
